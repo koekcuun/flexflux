@@ -57,12 +57,12 @@ def preprocess_or_open_data(file):
 
 #%%
 
-data_dir = "/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/02_mod_1991-2020/00_gn_199101-202012/"
-thkcello_dir = "/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/01_mod_noyear_vars/00_gn/"
+data_dir = "//Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/testdata_straitflux/"
+thkcello_dir = data_dir
 
-model = modellist[0]
+model = modellist[1]
 
-years = '199101-202012'
+years = '201001-201012'
 
 if model == 'CanESM5':
     member = 'r1i1p2f1'
@@ -73,7 +73,7 @@ if model == 'NorESM2-LM':
 else:
     grid = 'gn'
      
-filenames = f'variable_Omon_{model}_{member}_{grid}_{years}.nc'
+filenames = f'variable_Omon_{model}_{member}_{grid}_{years}_selection.nc'
 
 if model == 'CESM2-WACCM':
     file_z = xr.open_dataset(f'{thkcello_dir}deptho_Ofx_{model}_{member}_{grid}.nc')
