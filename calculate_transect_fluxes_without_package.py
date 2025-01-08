@@ -11,7 +11,9 @@ straitlist = {
     "SF_Skagerrak": [[56, 10], [61.5, 10]],
     "SF_English_Channel": [[49, 0], [53, -1]],
     "Atlantic": [[58, -4], [60.5, -1], [62, 7]],
+    "Atlantic_r": [[62, 7], [60.5, -1], [58, -4]],
     "SF_Atlantic_test_straight": [[59, -4], [59, 9]],
+    "north_fail": [[63, 2], [63, 3]],
     "north": [[63, -2], [63, 3]],
     "south": [[61, 0], [61, 3]],
     "east": [[61, 3], [63, 3]],
@@ -25,12 +27,8 @@ modellist = [
     "IPSL-CM6A-LR",  # timavg thkcello 1991-2020
     "NorESM2-LM",  # timavg thkcello 1991-2020
 ]
-
 model = modellist[1]
-strait = "Atlantic"
-
-# TODO
-# - single point cases e.g. use [[63, 0], [63, 3]]
+strait = "Atlantic_r"
 
 # %% Import model datasets
 data_dir = (
@@ -82,7 +80,7 @@ y_range = (indices.y.min() - 1, indices.y.max() + 1)
 time_range = ("1991-01", "2020-12")
 
 # %% PLOTTING
-fig, ax = plt.subplots()
+fig, ax = plt.subplots(dpi=300)
 for y in ti.y:
     ax.axhline(y + 0.5, c="xkcd:dark", alpha=0.2)
     for x in ti.x:
@@ -98,13 +96,26 @@ for i, section in indices.iterrows():
             [section.y, section.y],
             c="xkcd:strawberry",
         )
+        ax.plot(
+            [section.x + 0.5 * section.dir_u, section.x + 0.5 * section.dir_u],
+            [section.y - 0.5, section.y + 0.5],
+            c="xkcd:dodger blue",
+        )
     if "v" in section.u_v:
         ax.plot(
             [section.x, section.x],
             [section.y, section.y + 0.5 * section.dir_v],
             c="xkcd:strawberry",
         )
+        ax.plot(
+            [section.x - 0.5, section.x + 0.5],
+            [section.y + 0.5 * section.dir_v, section.y + 0.5 * section.dir_v],
+            c="xkcd:dodger blue",
+        )
+ax.scatter(indices.loc[0].x, indices.loc[0].y, c="xkcd:dodger blue", s=5, zorder=10)
 ax.set_aspect(1)
+ax.set_xlabel("x (u)")
+ax.set_ylabel("y (v)")
 
 # %% create a plot with the indices, showing and saving is optional
 func.indices_plot(indices, ti, "thetao", model, strait, x_range, y_range)

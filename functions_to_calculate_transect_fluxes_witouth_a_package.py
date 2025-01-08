@@ -239,131 +239,150 @@ def get_uv_indices(Tdataset, strait, coords, res=0.1):
             y_1 = y_2
 
     # remove duplicates:
-    out = indices.drop_duplicates()
-
-    # if first and last point of out are the same:
-    if out.head(1).values.all() == out.tail(1).values.all():
-        out = out.drop(out.tail(1).index)
-
+    indices = indices.drop_duplicates().copy()
+    # if first and last point of indices are the same:
+    if indices.head(1).values.all() == indices.tail(1).values.all():
+        indices = indices.drop(indices.tail(1).index).copy()
+    assert indices.shape[0] > 1, (
+        "Transect contains only a single grid cell, so flow direction is undefined"
+        + " - try making it longer."
+    )
     # allocting if a u point or a v point are taken:
-    selection = out.copy()
-    selection["lat"] = np.nan
-    selection["lon"] = np.nan
-    selection["u_v"] = ""
-    selection["dir_u"] = np.nan
-    selection["dir_v"] = np.nan
-    selection = selection.reset_index(drop=True)
+    indices["lat"] = np.nan
+    indices["lon"] = np.nan
+    indices["u_v"] = ""
+    indices["dir_u"] = np.nan
+    indices["dir_v"] = np.nan
+    indices = indices.reset_index(drop=True)
 
-    for i in range(0, len(selection) - 1):
-        x1 = selection.x.loc[i]
-        x2 = selection.x.loc[i + 1]
-        y1 = selection.y.loc[i]
-        y2 = selection.y.loc[i + 1]
+    for i in range(len(indices)):
+        x1 = indices.x.loc[i]
+        y1 = indices.y.loc[i]
         lat1 = Tdataset.sel(x=x1, y=y1).lat.item()
         lon1 = Tdataset.sel(x=x1, y=y1).lon.item()
-
+        # For the first point in the transect only
         if i == 0:
+            x2 = indices.x.loc[i + 1]
+            y2 = indices.y.loc[i + 1]
             # second cell below or above first cell
             if x2 == x1:
                 # transect is over y-axis | so use x-velocity -> (uo)
                 u_v = "u"
-
                 if y2 > y1:
                     # increase in y, so transect direction is upwards, so to get uo
-                    # to the left of the transect: uo * -1
-                    dir_u = -1
+                    # to the right of the transect: uo
+                    dir_u = 1
                     dir_v = 0
                 elif y2 < y1:
                     # decrease in y, so transect direction is downwards, uo is directed
-                    # to the left of the transect
-                    dir_u = 1
+                    # to the right of the transect: -uo
+                    dir_u = -1
                     dir_v = 0
-
-            # lsecond cell left or right from first cell
+            # second cell left or right from first cell
             elif y2 == y1:
                 # transect is over x-axis - so use y-velocity ^ (vo)
                 u_v = "v"
-
                 if x2 > x1:
                     # increase in x, so transect is towards the right, vo is directed
-                    # to the left of the transect (upwards)
+                    # to the right of the transect (downwards): -vo
                     dir_u = 0
-                    dir_v = 1
-
+                    dir_v = -1
                 elif x2 < x1:
-                    # decrease in x, so transect is towards the left, so to get vo
-                    # to the left (downwards) of the transect: vo * -1
+                    # decrease in x, so transect is towards the right, so to get vo
+                    # to the right (upwards) of the transect: vo
                     dir_u = 0
-                    dir_v = -1
-
-        else:
-            x0 = selection.x.loc[i - 1]
-            y0 = selection.y.loc[i - 1]
-
-            # case L
-            if (y1 == y2) & (x1 == x0):
-                u_v = ""
-                dir_u = 0
-                dir_v = 0
-
-            # case ⅂
-            elif (y1 == y0) & (x1 == x2):
-                u_v = "u, v"
-
-                # case ⅂ ↘
-                if (x2 > x0) & (y2 < y0):
-                    dir_u = 1
                     dir_v = 1
-
-                # case ⅃ ↘
-                elif (x2 < x0) & (y2 < y0):
-                    dir_u = 1
-                    dir_v = -1
-
-                # case L ↘
-                elif (x2 < x0) & (y2 > y0):
-                    dir_u = -1
-                    dir_v = -1
-
-                # case Γ ↘
-                elif (x2 > x0) & (y2 > y0):
-                    dir_u = -1
-                    dir_v = 1
-
-            # case |
-            elif x0 == x1 == x2:
+        # For the final point in the transect only
+        elif i == len(indices) - 1:
+            x0 = indices.x.loc[i - 1]
+            y0 = indices.y.loc[i - 1]
+            # penultimate cell below or above final cell
+            if x0 == x1:
+                # transect is over y-axis | so use x-velocity -> (uo)
                 u_v = "u"
-
-                # case ↑
-                if y2 > y0:
-                    dir_u = -1
-                    dir_v = 0
-
-                # case ↓
-                elif y2 < y0:
+                if y1 > y0:
+                    # increase in y, so transect direction is upwards, so to get uo
+                    # to the right of the transect: uo
                     dir_u = 1
                     dir_v = 0
-
-            # case -
-            elif y0 == y1 == y2:
+                elif y1 < y0:
+                    # decrease in y, so transect direction is downwards, uo is directed
+                    # to the right of the transect: -uo
+                    dir_u = -1
+                    dir_v = 0
+            # penultimate cell left or right from final cell
+            elif y1 == y0:
+                # transect is over x-axis - so use y-velocity ^ (vo)
                 u_v = "v"
-
-                # case →
-                if x2 > x0:
-                    dir_u = 0
-                    dir_v = 1
-
-                # case ←
-                if x2 < x0:
+                if x1 > x0:
+                    # increase in x, so transect is towards the right, vo is directed
+                    # to the right of the transect (downwards): -vo
                     dir_u = 0
                     dir_v = -1
-
-        selection.loc[i] = [x1, y1, lat1, lon1, u_v, dir_u, dir_v]
-
-    # remove the last row, because there is no next point
-    selection = selection.drop(selection.tail(1).index)
-
-    return selection
+                elif x1 < x0:
+                    # decrease in x, so transect is towards the right, so to get vo
+                    # to the right (upwards) of the transect: vo
+                    dir_u = 0
+                    dir_v = 1
+        # For all other points in the transect after the first one
+        else:
+            x0 = indices.x.loc[i - 1]
+            y0 = indices.y.loc[i - 1]
+            x2 = indices.x.loc[i + 1]
+            y2 = indices.y.loc[i + 1]
+            if (x0 == x1) & (y1 == y2):  # up/down then left/right
+                if (y0 < y1) & (x1 < x2):  # up then right
+                    u_v = ""
+                    dir_u = 0
+                    dir_v = 0
+                elif (y0 < y1) & (x1 > x2):  # up then left
+                    u_v = "uv"
+                    dir_u = 1
+                    dir_v = 1
+                elif (y0 > y1) & (x1 < x2):  # down then right
+                    u_v = "uv"
+                    dir_u = -1
+                    dir_v = -1
+                elif (y0 > y1) & (x1 > x2):  # down then left
+                    u_v = ""
+                    dir_u = 0
+                    dir_v = 0
+            elif (y0 == y1) & (x1 == x2):  # left/right then up/down
+                if (x0 < x1) & (y1 < y2):  # right then up
+                    u_v = "uv"
+                    dir_u = 1
+                    dir_v = -1
+                elif (x0 > x1) & (y1 < y2):  # left then up
+                    u_v = ""
+                    dir_u = 0
+                    dir_v = 0
+                elif (x0 < x1) & (y1 > y2):  # right then down
+                    u_v = ""
+                    dir_u = 0
+                    dir_v = 0
+                elif (x0 > x1) & (y1 > y2):  # left then down
+                    u_v = "uv"
+                    dir_u = -1
+                    dir_v = 1
+            elif x0 == x1 == x2:  # up/down then up/down
+                u_v = "u"
+                if y0 < y2:  # up then up
+                    dir_u = 1
+                    dir_v = 0
+                # case ↓
+                elif y0 > y2:  # down then down
+                    dir_u = -1
+                    dir_v = 0
+            elif y0 == y1 == y2:  # left/right then left/right
+                u_v = "v"
+                if x0 < x2:  # right then right
+                    dir_u = 0
+                    dir_v = -1
+                if x0 > x2:  # left then left
+                    dir_u = 0
+                    dir_v = 1
+        indices.loc[i] = [x1, y1, lat1, lon1, u_v, dir_u, dir_v]
+    return indices
 
 
 def indices_plot(indices, ds, var, model, strait, x_range, y_range):
