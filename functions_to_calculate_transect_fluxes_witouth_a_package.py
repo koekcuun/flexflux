@@ -253,6 +253,8 @@ def get_uv_indices(Tdataset, strait, coords, res=0.1):
     indices["u_v"] = ""
     indices["dir_u"] = np.nan
     indices["dir_v"] = np.nan
+    indices["dist_x"] = np.nan
+    indices["dist_y"] = np.nan
     indices = indices.reset_index(drop=True)
 
     for i in range(len(indices)):
@@ -264,10 +266,16 @@ def get_uv_indices(Tdataset, strait, coords, res=0.1):
         if i == 0:
             x2 = indices.x.loc[i + 1]
             y2 = indices.y.loc[i + 1]
+            lat2 = Tdataset.sel(x=x2, y=y2).lat.item()
+            lon2 = Tdataset.sel(x=x2, y=y2).lon.item()
             # second cell below or above first cell
             if x2 == x1:
                 # transect is over y-axis | so use x-velocity -> (uo)
                 u_v = "u"
+                dist_x = 0
+                dist_y = distance(lat1, lon1, lat2, lon2)
+                # ^ for the first cell, we don't have a previous cell, so we assume
+                #   distance to the next cell centre corresponds to the edge length
                 if y2 > y1:
                     # increase in y, so transect direction is upwards, so to get uo
                     # to the right of the transect: uo
@@ -282,6 +290,10 @@ def get_uv_indices(Tdataset, strait, coords, res=0.1):
             elif y2 == y1:
                 # transect is over x-axis - so use y-velocity ^ (vo)
                 u_v = "v"
+                dist_x = distance(lat1, lon1, lat2, lon2)
+                dist_y = 0
+                # ^ for the first cell, we don't have a previous cell, so we assume
+                #   distance to the next cell centre corresponds to the edge length
                 if x2 > x1:
                     # increase in x, so transect is towards the right, vo is directed
                     # to the right of the transect (downwards): -vo
@@ -296,10 +308,14 @@ def get_uv_indices(Tdataset, strait, coords, res=0.1):
         elif i == len(indices) - 1:
             x0 = indices.x.loc[i - 1]
             y0 = indices.y.loc[i - 1]
+            lat0 = Tdataset.sel(x=x0, y=y0).lat.item()
+            lon0 = Tdataset.sel(x=x0, y=y0).lon.item()
             # penultimate cell below or above final cell
             if x0 == x1:
                 # transect is over y-axis | so use x-velocity -> (uo)
                 u_v = "u"
+                dist_x = 0
+                dist_y = distance(lat0, lon0, lat1, lon1)
                 if y1 > y0:
                     # increase in y, so transect direction is upwards, so to get uo
                     # to the right of the transect: uo
@@ -314,6 +330,8 @@ def get_uv_indices(Tdataset, strait, coords, res=0.1):
             elif y1 == y0:
                 # transect is over x-axis - so use y-velocity ^ (vo)
                 u_v = "v"
+                dist_x = distance(lat0, lon0, lat1, lon1)
+                dist_y = 0
                 if x1 > x0:
                     # increase in x, so transect is towards the right, vo is directed
                     # to the right of the transect (downwards): -vo
@@ -330,7 +348,13 @@ def get_uv_indices(Tdataset, strait, coords, res=0.1):
             y0 = indices.y.loc[i - 1]
             x2 = indices.x.loc[i + 1]
             y2 = indices.y.loc[i + 1]
+            lat0 = Tdataset.sel(x=x0, y=y0).lat.item()
+            lon0 = Tdataset.sel(x=x0, y=y0).lon.item()
+            lat2 = Tdataset.sel(x=x2, y=y2).lat.item()
+            lon2 = Tdataset.sel(x=x2, y=y2).lon.item()
             if (x0 == x1) & (y1 == y2):  # up/down then left/right
+                dist_x = distance(lat1, lon1, lat2, lon2)
+                dist_y = distance(lat0, lon0, lat1, lon1)
                 if (y0 < y1) & (x1 < x2):  # up then right
                     u_v = ""
                     dir_u = 0
@@ -348,6 +372,8 @@ def get_uv_indices(Tdataset, strait, coords, res=0.1):
                     dir_u = 0
                     dir_v = 0
             elif (y0 == y1) & (x1 == x2):  # left/right then up/down
+                dist_x = distance(lat0, lon0, lat1, lon1)
+                dist_y = distance(lat1, lon1, lat2, lon2)
                 if (x0 < x1) & (y1 < y2):  # right then up
                     u_v = "uv"
                     dir_u = 1
@@ -365,6 +391,8 @@ def get_uv_indices(Tdataset, strait, coords, res=0.1):
                     dir_u = -1
                     dir_v = 1
             elif x0 == x1 == x2:  # up/down then up/down
+                dist_x = 0
+                dist_y = distance(lat0, lon0, lat2, lon2) / 2
                 u_v = "u"
                 if y0 < y2:  # up then up
                     dir_u = 1
@@ -374,6 +402,8 @@ def get_uv_indices(Tdataset, strait, coords, res=0.1):
                     dir_u = -1
                     dir_v = 0
             elif y0 == y1 == y2:  # left/right then left/right
+                dist_x = distance(lat0, lon0, lat2, lon2) / 2
+                dist_y = 0
                 u_v = "v"
                 if x0 < x2:  # right then right
                     dir_u = 0
@@ -381,7 +411,7 @@ def get_uv_indices(Tdataset, strait, coords, res=0.1):
                 if x0 > x2:  # left then left
                     dir_u = 0
                     dir_v = 1
-        indices.loc[i] = [x1, y1, lat1, lon1, u_v, dir_u, dir_v]
+        indices.loc[i] = [x1, y1, lat1, lon1, u_v, dir_u, dir_v, dist_x, dist_y]
     return indices
 
 
@@ -439,7 +469,6 @@ def calc_dxdy(u, v):
     dy = xr.zeros_like(u[["uo"]], dtype=float).rename(
         {"uo": "dyu"}
     )  # Create empty arrays for dy
-
     dx.dxv.attrs = {
         "long_name": "x distance between grid points",
         "units": "m",
@@ -450,23 +479,18 @@ def calc_dxdy(u, v):
         "units": "m",
         "description": "Distance between y grid points (u-grid).",
     }
-
     for i in u.y.values[0:-1]:
-        lat1 = u.sel(y=i).coords["lat"]
-        lon1 = u.sel(y=i).coords["lon"]
-        lat2 = u.sel(y=i + 1).coords["lat"]
-        lon2 = u.sel(y=i + 1).coords["lon"]
-
+        lat1 = (u.sel(y=i).coords["lat"] + u.sel(y=i - 1).coords["lat"]) / 2
+        lon1 = (u.sel(y=i).coords["lon"] + u.sel(y=i - 1).coords["lon"]) / 2
+        lat2 = (u.sel(y=i).coords["lat"] + u.sel(y=i + 1).coords["lat"]) / 2
+        lon2 = (u.sel(y=i).coords["lon"] + u.sel(y=i + 1).coords["lon"]) / 2
         dy.loc[{"y": i}] = distance(lat1, lon1, lat2, lon2) * 1000  # convert to meters
-
     for j in u.x.values[0:-1]:
-        lat1 = v.sel(x=j).coords["lat"]
-        lon1 = v.sel(x=j).coords["lon"]
-        lat2 = v.sel(x=j + 1).coords["lat"]
-        lon2 = v.sel(x=j + 1).coords["lon"]
-
+        lat1 = (v.sel(x=j).coords["lat"] + v.sel(x=j - 1).coords["lat"]) / 2
+        lon1 = (v.sel(x=j).coords["lon"] + v.sel(x=j - 1).coords["lon"]) / 2
+        lat2 = (v.sel(x=j).coords["lat"] + v.sel(x=j + 1).coords["lat"]) / 2
+        lon2 = (v.sel(x=j).coords["lon"] + v.sel(x=j + 1).coords["lon"]) / 2
         dx.loc[{"x": j}] = distance(lat1, lon1, lat2, lon2) * 1000  # convert to meters
-
     return dx, dy
 
 
@@ -522,7 +546,6 @@ def preprocess_or_open_data(file):
 
 
 def check_Arakawa(u_data, v_data, T_data, model):
-
     # check how the u and the v data are staggered compared to the tracer data
 
     u = u_data.load()
