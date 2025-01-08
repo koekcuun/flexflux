@@ -6,67 +6,54 @@ Created on Mon Dec  2 14:02:06 2024
 @author: cuunkoek
 """
 
+import warnings
+
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import xarray as xr
-import matplotlib.pyplot as plt
 
-#%%
+import preprocessing as sf_prepro
+
+# %%
 
 
-def generate_latlons(coords, res):
+def generate_latlons(coords_section, res):
+    """Generate latitude and longitude indices for a transect between two geographical
+    points.
     """
-    Generates latitude and longitude indices for a transect between two geographical points.
-
-    """
-
-    lon_diff = np.abs(coords[1] - coords[3])
-    lat_diff = np.abs(coords[0] - coords[2])
-
+    lon_diff = np.abs(coords_section[1] - coords_section[3])
+    lat_diff = np.abs(coords_section[0] - coords_section[2])
     if lon_diff >= lat_diff:
         # transect primarily along the longitude axis
-        # generate a range of longitudes with a step size of the resolution, match the latitudes
-        lon = np.linspace(coords[1], coords[3], int(lon_diff / res) + 1)
-        lat = np.linspace(coords[0], coords[2], len(lon))
-
+        # generate a range of longitudes with a step size of the resolution, match the
+        # latitudes
+        lon = np.linspace(coords_section[1], coords_section[3], int(lon_diff / res) + 1)
+        lat = np.linspace(coords_section[0], coords_section[2], len(lon))
     else:
         # transect primarily along the latitude axis
-        # generate a range of latitudes with a step size of the resolution, match the longitudes
-        lat = np.linspace(coords[0], coords[2], int(lat_diff / res) + 1)
-        lon = np.linspace(coords[1], coords[3], len(lat))
-
+        # generate a range of latitudes with a step size of the resolution, match the
+        # longitudes
+        lat = np.linspace(coords_section[0], coords_section[2], int(lat_diff / res) + 1)
+        lon = np.linspace(coords_section[1], coords_section[3], len(lat))
     return lat, lon
 
 
-def def_latlons(strait, coords):
-    """
-    Runs generate_indices() on latlon coordinates, either from a predefined strait
+def def_latlons(strait, coords, res=0.1):
+    """Run generate_indices() on latlon coordinates, either from a predefined strait
     or from coordinates provided by the user.
-
-    straits : Bering, Fram, Davis, Barents, RAPID, OSNAP, GSR, Massakar, Hudson, Hudson_NW,
-        Gibraltar, NIIC, IF, FS
-
     """
     # use a resolution of 0.1 always to not miss any cells
-    res = 0.1
-    
-    if type(coords) == list:
-        straitcoords = coords
-    else:
-        straitcoords = []
-        straitcoords.append((coords))
- 
     lat_list = []
     lon_list = []
-    for coords in straitcoords:
-        lats_temp, lons_temp = generate_latlons(coords, res)
+    for coords_section in coords:
+        lats_temp, lons_temp = generate_latlons(coords_section, res)
         lat_list.append(lats_temp)
         lon_list.append(lons_temp)
-
     lat = np.concatenate(lat_list)
     lon = np.concatenate(lon_list)
-
     return lat, lon
+
 
 def distance(lat1, lon1, lat2, lon2):
     """
@@ -86,23 +73,16 @@ def distance(lat1, lon1, lat2, lon2):
         distance in kilometers
 
     """
-
     R = 6371
-
     lat1r = np.radians(lat1)
     lon1r = np.radians(lon1)
     lat2r = np.radians(lat2)
     lon2r = np.radians(lon2)
-
     d_lat, d_lon = lat2r - lat1r, lon2r - lon1r
-
-    a = np.sin(d_lat / 2) **2 + np.cos(lat1r) * np.cos(lat2r) * np.sin(d_lon / 2) **2
-
+    a = np.sin(d_lat / 2) ** 2 + np.cos(lat1r) * np.cos(lat2r) * np.sin(d_lon / 2) ** 2
     c = 2 * np.arctan2(np.sqrt(a), np.sqrt(1 - a))
-
     dist = R * c
     return dist
-
 
 
 def select_first_point(lat_start, lon_start, dataset):
@@ -198,22 +178,38 @@ def select_next_points(Tdataset, x_1, y_1, lat_2, lon_2):
     return movement_map[min(distances, key=distances.get)]
 
 
-def get_uv_indices(Tdataset, strait, coords):
-    #u_transport, v_transport, 
+def reformat_coords(user_coords):
+    """Convert coordinates from user-provided format to the format needed by functions
+    here internally.
+
+    Parameters
+    ----------
+    user_coords : list
+        Coordinates of waypoints along the transect as
+            [[lat0, lon0], [lat1, lon1], [lat2, lon2] ...]
+
+    Returns
+    -------
+    list
+        Coordinates as required by internal functions:
+            [[lat0, lon0, lat1, lon1], [lat1, lon1, lat2, lon2], ...]
+    """
+    coords = []
+    for i in range(len(user_coords) - 1):
+        coords.append([*user_coords[i], *user_coords[i + 1]])
+    return coords
+
+
+def get_uv_indices(Tdataset, strait, coords, res=0.1):
+    # u_transport, v_transport,
     """
     Run the functions check_res(), def_indices(), select_first_point(),
     select_next_points()
 
     """
-    
-    if type(coords) == list:
-        coords2 = coords
-    else:
-        coords2 = []
-        coords2.append((coords))
 
     # get the resolution and the latitudes and longitudes
-    lat, lon = def_latlons(strait, coords2)
+    lat, lon = def_latlons(strait, coords, res=res)
 
     # create a new empty dataset to store the indices in
     indices = pd.DataFrame(columns=["x", "y"], index=range(len(lon)))
@@ -222,7 +218,7 @@ def get_uv_indices(Tdataset, strait, coords):
     # transect
     for i in range(len(lon)):
         if i == 0:
-            x_1, y_1 = select_first_point(coords2[0][0], coords2[0][1], Tdataset)
+            x_1, y_1 = select_first_point(coords[0][0], coords[0][1], Tdataset)
             indices.loc[i] = [x_1, y_1]
         else:
             x_2, y_2 = select_next_points(Tdataset, x_1, y_1, lat[i], lon[i])
@@ -232,8 +228,9 @@ def get_uv_indices(Tdataset, strait, coords):
                 print("circle")
                 x_2 = 0
             elif y_2 == len(Tdataset.y) - 1 and y_1 == len(Tdataset.y) - 1:
-                print(
-                    "Attention: Strait crossing the northern boundary – make sure correct indices are chosen!"
+                warnings.warn(
+                    "Attention: Strait crossing the northern boundary -"
+                    + " make sure correct indices are chosen!"
                 )
                 y_2 = len(Tdataset.y) - 1
                 x_2 = len(Tdataset.x) - 1 - indices[i - 1, 0]
@@ -250,30 +247,29 @@ def get_uv_indices(Tdataset, strait, coords):
 
     # allocting if a u point or a v point are taken:
     selection = out.copy()
-    selection['lat'] = np.nan
-    selection['lon'] = np.nan
+    selection["lat"] = np.nan
+    selection["lon"] = np.nan
     selection["u_v"] = ""
     selection["dir_u"] = np.nan
     selection["dir_v"] = np.nan
     selection = selection.reset_index(drop=True)
-    
-    for i in range(0, len(selection) -1):
+
+    for i in range(0, len(selection) - 1):
         x1 = selection.x.loc[i]
         x2 = selection.x.loc[i + 1]
         y1 = selection.y.loc[i]
         y2 = selection.y.loc[i + 1]
-        lat1 = Tdataset.sel(x = x1, y = y1).lat.item()
-        lon1 = Tdataset.sel(x = x1, y = y1).lon.item()
-        
+        lat1 = Tdataset.sel(x=x1, y=y1).lat.item()
+        lon1 = Tdataset.sel(x=x1, y=y1).lon.item()
+
         if i == 0:
-            
             # second cell below or above first cell
             if x2 == x1:
                 # transect is over y-axis | so use x-velocity -> (uo)
-                u_v = 'u'
-                
+                u_v = "u"
+
                 if y2 > y1:
-                    # increase in y, so transect direction is upwards, so to get uo 
+                    # increase in y, so transect direction is upwards, so to get uo
                     # to the left of the transect: uo * -1
                     dir_u = -1
                     dir_v = 0
@@ -282,81 +278,81 @@ def get_uv_indices(Tdataset, strait, coords):
                     # to the left of the transect
                     dir_u = 1
                     dir_v = 0
-                    
+
             # lsecond cell left or right from first cell
             elif y2 == y1:
                 # transect is over x-axis - so use y-velocity ^ (vo)
-                u_v = 'v'
-            
+                u_v = "v"
+
                 if x2 > x1:
                     # increase in x, so transect is towards the right, vo is directed
                     # to the left of the transect (upwards)
                     dir_u = 0
                     dir_v = 1
-                
+
                 elif x2 < x1:
                     # decrease in x, so transect is towards the left, so to get vo
                     # to the left (downwards) of the transect: vo * -1
                     dir_u = 0
                     dir_v = -1
-            
+
         else:
             x0 = selection.x.loc[i - 1]
             y0 = selection.y.loc[i - 1]
-            
+
             # case L
             if (y1 == y2) & (x1 == x0):
                 u_v = ""
                 dir_u = 0
                 dir_v = 0
-        
+
             # case ⅂
             elif (y1 == y0) & (x1 == x2):
                 u_v = "u, v"
-                
+
                 # case ⅂ ↘
                 if (x2 > x0) & (y2 < y0):
                     dir_u = 1
                     dir_v = 1
-                    
+
                 # case ⅃ ↘
                 elif (x2 < x0) & (y2 < y0):
                     dir_u = 1
                     dir_v = -1
-                
+
                 # case L ↘
                 elif (x2 < x0) & (y2 > y0):
                     dir_u = -1
                     dir_v = -1
-                    
+
                 # case Γ ↘
                 elif (x2 > x0) & (y2 > y0):
                     dir_u = -1
                     dir_v = 1
-                
+
             # case |
-            elif (x0 == x1 == x2):
+            elif x0 == x1 == x2:
                 u_v = "u"
-                
+
                 # case ↑
                 if y2 > y0:
                     dir_u = -1
                     dir_v = 0
-                
+
                 # case ↓
                 elif y2 < y0:
                     dir_u = 1
                     dir_v = 0
-            
+
             # case -
-            elif (y0 == y1 == y2):
+            elif y0 == y1 == y2:
                 u_v = "v"
-                
+
                 # case →
                 if x2 > x0:
                     dir_u = 0
                     dir_v = 1
-                    
+
                 # case ←
                 if x2 < x0:
                     dir_u = 0
@@ -376,35 +372,38 @@ def indices_plot(indices, ds, var, model, strait, x_range, y_range):
 
     """
 
-    fig, ax = plt.subplots(dpi = 300)
-    
+    fig, ax = plt.subplots(dpi=300)
+
     plt.pcolormesh((ds[var] / ds[var]), cmap="tab20c")
-    
-    plt.xticks(np.arange(x_range[0] - 5, x_range[1] + 5, 1), minor = True)
-    plt.yticks(np.arange(y_range[0] - 5, y_range[1] + 5, 1), minor = True)
+
+    plt.xticks(np.arange(x_range[0] - 5, x_range[1] + 5, 1), minor=True)
+    plt.yticks(np.arange(y_range[0] - 5, y_range[1] + 5, 1), minor=True)
     plt.xticks(np.arange(x_range[0] - 5, x_range[1] + 5, 2))
     plt.yticks(np.arange(y_range[0] - 5, y_range[1] + 5, 2))
-    
+
     plt.xlim(x_range[0] - 5, x_range[1] + 5)
     plt.ylim(y_range[0] - 5, y_range[1] + 5)
-    
+
     u_indices = indices.loc[indices.u_v.isin(["u", "u, v"])]
     v_indices = indices.loc[indices.u_v.isin(["v", "u, v"])]
-    
-    plt.scatter(u_indices.x, u_indices.y, color="tab:red", s=250, marker= "_", zorder = 5) #"$\u2191$")
-    plt.scatter(v_indices.x, v_indices.y, color="tab:red", s=250, marker= "|", zorder = 5) #"$\u2192$")
-     
+
+    plt.scatter(
+        u_indices.x, u_indices.y, color="tab:red", s=250, marker="_", zorder=5
+    )  # "$\u2191$")
+    plt.scatter(
+        v_indices.x, v_indices.y, color="tab:red", s=250, marker="|", zorder=5
+    )  # "$\u2192$")
+
     plt.title(model + " " + strait, fontsize=14)
     plt.ylabel("y", fontsize=14)
     plt.xlabel("x", fontsize=14)
-    
-    plt.grid(which = 'both', axis = 'both', zorder = -1)    
+
+    plt.grid(which="both", axis="both", zorder=-1)
 
     plt.show()
 
 
 def calc_dxdy(u, v):
-    
     """
     Calculate distances between grid points in x and y directions, on the u and v grid.
 
@@ -415,61 +414,89 @@ def calc_dxdy(u, v):
         dx, dy (xarray.Dataset): Distances in meters.
     """
 
-    dx = xr.zeros_like(v[['vo']], dtype=float).rename({'vo':"dxv"})  # Create empty arrays for dx
-    dy = xr.zeros_like(u[['uo']], dtype=float).rename({'uo':"dyu"})  # Create empty arrays for dy
-    
-    dx.dxv.attrs = {"long_name": "x distance between grid points",
-                    "units": "m",
-                    "description": "Distance between x grid points (v-grid).",
-                    }
-    dy.dyu.attrs = {"long_name": "y distance between grid points",
-                    "units": "m",
-                    "description": "Distance between y grid points (u-grid).",
-                    }
-    
+    dx = xr.zeros_like(v[["vo"]], dtype=float).rename(
+        {"vo": "dxv"}
+    )  # Create empty arrays for dx
+    dy = xr.zeros_like(u[["uo"]], dtype=float).rename(
+        {"uo": "dyu"}
+    )  # Create empty arrays for dy
+
+    dx.dxv.attrs = {
+        "long_name": "x distance between grid points",
+        "units": "m",
+        "description": "Distance between x grid points (v-grid).",
+    }
+    dy.dyu.attrs = {
+        "long_name": "y distance between grid points",
+        "units": "m",
+        "description": "Distance between y grid points (u-grid).",
+    }
+
     for i in u.y.values[0:-1]:
-        lat1 = u.sel(y = i).coords['lat']
-        lon1 = u.sel(y = i).coords['lon']
-        lat2 = u.sel(y = i + 1).coords['lat']
-        lon2 = u.sel(y = i + 1).coords['lon']
+        lat1 = u.sel(y=i).coords["lat"]
+        lon1 = u.sel(y=i).coords["lon"]
+        lat2 = u.sel(y=i + 1).coords["lat"]
+        lon2 = u.sel(y=i + 1).coords["lon"]
 
         dy.loc[{"y": i}] = distance(lat1, lon1, lat2, lon2) * 1000  # convert to meters
 
     for j in u.x.values[0:-1]:
-        lat1 = v.sel(x = j).coords['lat']
-        lon1 = v.sel(x = j).coords['lon']
-        lat2 = v.sel(x = j + 1).coords['lat']
-        lon2 = v.sel(x = j + 1).coords['lon']
+        lat1 = v.sel(x=j).coords["lat"]
+        lon1 = v.sel(x=j).coords["lon"]
+        lat2 = v.sel(x=j + 1).coords["lat"]
+        lon2 = v.sel(x=j + 1).coords["lon"]
 
         dx.loc[{"x": j}] = distance(lat1, lon1, lat2, lon2) * 1000  # convert to meters
-    
-    return dx, dy 
+
+    return dx, dy
 
 
 def calc_dz_faces(deltaz):
-  
-    print('calc dz at cell faces')
+    print("calc dz at cell faces")
     deltazu = xr.zeros_like(deltaz)
     deltazv = xr.zeros_like(deltaz)
 
-    for i in range(len(deltaz.y)-1):
-        for j in range(len(deltaz.x)-1):
-            p = np.nansum(deltaz.isel(y = i, x = slice(j, j+2)).values,axis=0).argmin()
-            y_value= deltaz.y.isel(y = i).values
-            x_value = deltaz.x.isel(x = j).values
+    for i in range(len(deltaz.y) - 1):
+        for j in range(len(deltaz.x) - 1):
+            p = np.nansum(deltaz.isel(y=i, x=slice(j, j + 2)).values, axis=0).argmin()
+            y_value = deltaz.y.isel(y=i).values
+            x_value = deltaz.x.isel(x=j).values
             if p == 0:
-                deltazu.loc[{'y':y_value, 'x':x_value}] = deltaz.isel(y = i, x = j).values
-            if p ==1:
-                deltazu.loc[{'y':y_value, 'x':x_value}] = deltaz.isel(y = i, x = j + 1).values
-    
-    for j in range(len(deltaz.x)-1):
-        for i in range(len(deltaz.y)-1):
-            p=np.nansum(deltaz.isel(y = slice(i, i +2), x = j), axis=0).argmin()
-            y_value= deltaz.y.isel(y = i).values
-            x_value = deltaz.x.isel(x = j).values
+                deltazu.loc[{"y": y_value, "x": x_value}] = deltaz.isel(y=i, x=j).values
+            if p == 1:
+                deltazu.loc[{"y": y_value, "x": x_value}] = deltaz.isel(
+                    y=i, x=j + 1
+                ).values
+
+    for j in range(len(deltaz.x) - 1):
+        for i in range(len(deltaz.y) - 1):
+            p = np.nansum(deltaz.isel(y=slice(i, i + 2), x=j), axis=0).argmin()
+            y_value = deltaz.y.isel(y=i).values
+            x_value = deltaz.x.isel(x=j).values
             if p == 0:
-                deltazv.loc[{'y':y_value, 'x':x_value}]=deltaz.isel(y = i, x = j).values
-            if p ==1:
-                deltazv.loc[{'y': y_value, 'x':x_value}] = deltaz.isel(y = i + 1, x = j).values
-    
-    return deltazu ,deltazv
+                deltazv.loc[{"y": y_value, "x": x_value}] = deltaz.isel(y=i, x=j).values
+            if p == 1:
+                deltazv.loc[{"y": y_value, "x": x_value}] = deltaz.isel(
+                    y=i + 1, x=j
+                ).values
+
+    return deltazu, deltazv
+
+
+def preprocess_or_open_data(file):
+    """
+    Check if the input data is a string or a file, and handle accordingly.
+    Preprocess the file using preprocessing.py
+
+    """
+
+    if isinstance(file, str):
+        ds = xr.open_mfdataset(file, preprocess=sf_prepro._preprocess)
+    elif isinstance(file, xr.Dataset):
+        ds = sf_prepro._preprocess(file)
+    else:
+        raise TypeError(
+            "Please provide either a string (file path) or an xarray Dataset."
+        )
+
+    return ds

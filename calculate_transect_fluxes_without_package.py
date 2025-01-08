@@ -1,19 +1,22 @@
+# %%
 import matplotlib.pyplot as plt
 import xarray as xr
 
 import functions_to_calculate_transect_fluxes_witouth_a_package as func
-import preprocessing as sf_prepro
 
 # %%
-straitlist = [
-    # ['Shetland_Channel', (58, -4, 60.5, -1)],
-    # ['Norwegian_Trench', (60.5, -1, 62, 7)],
-    ["SF_Skagerrak", (56, 10, 61.5, 10)],
-    ["SF_English_Channel", (49, 0, 53, -1)],
-    ["Atlantic", [(58, -4, 60.5, -1), (60.5, -1, 62, 7)]],
-    ["SF_Atlantic_test_straight", ((59, -4, 59, 9))],
-]
-
+straitlist = {
+    "Shetland_Channel": [[58, -4], [60.5, -1]],
+    "Norwegian_Trench": [[60.5, -1], [62, 7]],
+    "SF_Skagerrak": [[56, 10], [61.5, 10]],
+    "SF_English_Channel": [[49, 0], [53, -1]],
+    "Atlantic": [[58, -4], [60.5, -1], [62, 7]],
+    "SF_Atlantic_test_straight": [[59, -4], [59, 9]],
+    "north": [[63, -2], [63, 3]],
+    "south": [[61, 0], [61, 3]],
+    "east": [[61, 3], [63, 3]],
+    "west": [[61, 0], [63, -2]],
+}
 modellist = [
     "ACCESS-ESM1-5",
     "CanESM5",
@@ -23,28 +26,13 @@ modellist = [
     "NorESM2-LM",  # timavg thkcello 1991-2020
 ]
 
+model = modellist[1]
+strait = "Atlantic"
 
-# %%
-def preprocess_or_open_data(file):
-    """
-    Check if the input data is a string or a file, and handle accordingly.
-    Preprocess the file using preprocessing.py
+# TODO
+# - single point cases e.g. use [[63, 0], [63, 3]]
 
-    """
-
-    if isinstance(file, str):
-        ds = xr.open_mfdataset(file, preprocess=sf_prepro._preprocess)
-    elif isinstance(file, xr.Dataset):
-        ds = sf_prepro._preprocess(file)
-    else:
-        raise TypeError(
-            "Please provide either a string (file path) or an xarray Dataset."
-        )
-
-    return ds
-
-
-# %%
+# %% Import model datasets
 data_dir = (
     # "//Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/testdata_straitflux/"
     "/Users/matthew/Library/CloudStorage/OneDrive-SharedLibraries-NIOZ/"
@@ -52,10 +40,8 @@ data_dir = (
     + "Modeldata for testing StraitFlux/"
 )
 thkcello_dir = data_dir
-model = modellist[1]
 
 years = "201001-201012"
-
 if model == "CanESM5":
     member = "r1i1p2f1"
 else:
@@ -64,46 +50,61 @@ if model == "NorESM2-LM":
     grid = "gr"
 else:
     grid = "gn"
-
 filenames = f"variable_Omon_{model}_{member}_{grid}_{years}_selection.nc"
 
 if model == "CESM2-WACCM":
     file_z = xr.open_dataset(f"{thkcello_dir}deptho_Ofx_{model}_{member}_{grid}.nc")
 else:
     file_z = xr.open_dataset(f"{thkcello_dir}thkcello_Ofx_{model}_{member}_{grid}.nc")
-
 file_t = xr.open_dataset(data_dir + filenames.replace("variable", "thetao"))
 file_v = xr.open_dataset(data_dir + filenames.replace("variable", "vo"))
 file_u = xr.open_dataset(data_dir + filenames.replace("variable", "uo"))
+coords = func.reformat_coords(straitlist[strait])
 
-
-transect = straitlist[2]
-strait = transect[0]
-coords = transect[1]
-
-
-# %%
-v = preprocess_or_open_data(file_v)
-u = preprocess_or_open_data(file_u)
-t = preprocess_or_open_data(file_t)
-z = preprocess_or_open_data(file_z)
+v = func.preprocess_or_open_data(file_v)
+u = func.preprocess_or_open_data(file_u)
+t = func.preprocess_or_open_data(file_t)
+z = func.preprocess_or_open_data(file_z)
 
 if "thkcello" in z.variables:
     z = z
 elif "deptho" in z.variables:
     z = func.calc_dz(z, t)
 
+# %% Calculate the indices from the full dataset
 vi = v.isel(lev=0, time=0).load()
 ui = u.isel(lev=0, time=0).load()
 ti = t.isel(lev=0, time=0).load()
 
-# calculate the indices, and the grid from the full dataset
 indices = func.get_uv_indices(ti, strait, coords)
-
-x_range = (min(indices.x) - 1, max(indices.x) + 1)
-y_range = (min(indices.y) - 1, max(indices.y) + 1)
+x_range = (indices.x.min() - 1, indices.x.max() + 1)
+y_range = (indices.y.min() - 1, indices.y.max() + 1)
 time_range = ("1991-01", "2020-12")
 
+# %% PLOTTING
+fig, ax = plt.subplots()
+for y in ti.y:
+    ax.axhline(y + 0.5, c="xkcd:dark", alpha=0.2)
+    for x in ti.x:
+        if ti.thetao.sel(y=y, x=x).notnull().data:
+            ax.scatter(x, y, c="xkcd:dark", alpha=0.5, s=5)
+for x in ti.x:
+    ax.axvline(x + 0.5, c="xkcd:dark", alpha=0.2)
+for i, section in indices.iterrows():
+    ax.scatter(section.x, section.y, c="xkcd:strawberry", s=5)
+    if "u" in section.u_v:
+        ax.plot(
+            [section.x, section.x + 0.5 * section.dir_u],
+            [section.y, section.y],
+            c="xkcd:strawberry",
+        )
+    if "v" in section.u_v:
+        ax.plot(
+            [section.x, section.x],
+            [section.y, section.y + 0.5 * section.dir_v],
+            c="xkcd:strawberry",
+        )
+ax.set_aspect(1)
 
 # %% create a plot with the indices, showing and saving is optional
 func.indices_plot(indices, ti, "thetao", model, strait, x_range, y_range)
@@ -139,13 +140,13 @@ u_transport = u_sub.uo  # .uo * y_vertical_plane_area)
 v_transport = v_sub.vo  # .vo * x_vertical_plane_area)
 
 # %%
-x_array = xr.DataArray(indices.x, dims=["location"])
-y_array = xr.DataArray(indices.y, dims=["location"])
-lon_array = xr.DataArray(indices.lon, dims=["location"])
-lat_array = xr.DataArray(indices.lat, dims=["location"])
-u_v_array = xr.DataArray(indices.u_v, dims=["location"])
-u_dir_array = xr.DataArray(indices.dir_u, dims=["location"])
-v_dir_array = xr.DataArray(indices.dir_v, dims=["location"])
+x_array = xr.DataArray(indices.x, dims="location")
+y_array = xr.DataArray(indices.y, dims="location")
+lon_array = xr.DataArray(indices.lon, dims="location")
+lat_array = xr.DataArray(indices.lat, dims="location")
+u_v_array = xr.DataArray(indices.u_v, dims="location")
+u_dir_array = xr.DataArray(indices.dir_u, dims="location")
+v_dir_array = xr.DataArray(indices.dir_v, dims="location")
 
 with xr.set_options(keep_attrs=True):
     u_selection = (u_transport.sel(x=x_array, y=y_array)).where(u_v_array == "u")
