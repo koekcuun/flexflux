@@ -519,3 +519,64 @@ def preprocess_or_open_data(file):
         )
 
     return ds
+
+
+def check_Arakawa(u_data, v_data, T_data, model):
+
+    # check how the u and the v data are staggered compared to the tracer data
+
+    u = u_data.load()
+    v = v_data.load()
+    t = T_data.load()
+
+    # get the index that is the middle of y
+    mid_t_index = int(len(t.y) / 2)
+
+    mid_u_lat = u.lat[mid_t_index, 0]
+    mid_u_lon = u.lon[mid_t_index, 0]
+    mid_v_lat = v.lat[mid_t_index, 0]
+    mid_v_lon = v.lon[mid_t_index, 0]
+    mid_t_lat = t.lat[mid_t_index, 0]
+    mid_t_lon = t.lon[mid_t_index, 0]
+
+    # MPI is on an Arakawa C grid
+    if model in ["MPI-ESM1-2-LR", "MPI-ESM1-2-HR"]:
+        grid = "Arakawa-C"
+
+    # u and v on the same lats and lons as tracer: Arakawa A
+    elif (
+        mid_u_lat == mid_v_lat
+        and mid_u_lon == mid_v_lon
+        and mid_u_lat == mid_t_lat
+        and mid_u_lon == mid_t_lon
+    ):
+        grid = "Arakawa-A"
+
+    # u and v on the same lats and lons, but not on the same lats and lons
+    # as the trancer: Arakawa B
+    elif (
+        mid_u_lat == mid_v_lat
+        and mid_u_lon == mid_v_lon
+        and mid_u_lat != mid_t_lat
+        and mid_u_lon != mid_t_lon
+    ):
+        grid = "Arakawa-B"
+
+    # u on the same lats but not the same lons as tracer,
+    # v on the same lons but not the same lats as tracer: Arakawa C
+    elif (
+        mid_u_lat == mid_t_lat
+        and mid_v_lat != mid_t_lat
+        and mid_v_lon == mid_t_lon
+        and mid_u_lon != mid_t_lon
+    ):
+        grid = "Arakawa-C"
+
+    # I don't exactly know how Arakawa E works.
+    elif mid_u_lat == mid_t_lat == mid_v_lat and mid_u_lon != mid_t_lon != mid_v_lon:
+        grid = "Arakawa-E"
+
+    else:
+        raise ValueError("Grid not recognized; please check manually.")
+
+    return grid

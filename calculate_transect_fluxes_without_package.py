@@ -18,6 +18,7 @@ straitlist = {
     "south": [[61, 0], [61, 3]],
     "east": [[61, 3], [63, 3]],
     "west": [[61, 0], [63, -2]],
+    "oceanbox": [[64, -2], [64, 3], [60, 3], [60, -2], [64, -2]]
 }
 modellist = [
     "ACCESS-ESM1-5",
@@ -28,14 +29,14 @@ modellist = [
     "NorESM2-LM",  # timavg thkcello 1991-2020
 ]
 model = modellist[1]
-strait = "Atlantic_r"
+strait = "Atlantic"
 
 # %% Import model datasets
 data_dir = (
-    # "//Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/testdata_straitflux/"
-    "/Users/matthew/Library/CloudStorage/OneDrive-SharedLibraries-NIOZ/"
-    + "NoSE rogue modelling - Documents/General/"
-    + "Modeldata for testing StraitFlux/"
+     "//Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/testdata_straitflux/"
+    #"/Users/matthew/Library/CloudStorage/OneDrive-SharedLibraries-NIOZ/"
+    #+ "NoSE rogue modelling - Documents/General/"
+    #+ "Modeldata for testing StraitFlux/"
 )
 thkcello_dir = data_dir
 
@@ -54,6 +55,7 @@ if model == "CESM2-WACCM":
     file_z = xr.open_dataset(f"{thkcello_dir}deptho_Ofx_{model}_{member}_{grid}.nc")
 else:
     file_z = xr.open_dataset(f"{thkcello_dir}thkcello_Ofx_{model}_{member}_{grid}.nc")
+    
 file_t = xr.open_dataset(data_dir + filenames.replace("variable", "thetao"))
 file_v = xr.open_dataset(data_dir + filenames.replace("variable", "vo"))
 file_u = xr.open_dataset(data_dir + filenames.replace("variable", "uo"))
@@ -160,29 +162,32 @@ u_dir_array = xr.DataArray(indices.dir_u, dims="location")
 v_dir_array = xr.DataArray(indices.dir_v, dims="location")
 
 with xr.set_options(keep_attrs=True):
-    u_selection = (u_transport.sel(x=x_array, y=y_array)).where(u_v_array == "u")
+    u_selection = (u_transport.sel(x=x_array, y=y_array) * u_dir_array).where(u_v_array == "u")
+    
     v_selection = (v_transport.sel(x=x_array, y=y_array) * v_dir_array).where(
         u_v_array == "v"
     )
     uv_u_selection = (u_transport.sel(x=x_array, y=y_array) * u_dir_array).where(
-        u_v_array == "u, v"
+        u_v_array == "uv"
     )
 
     uv_v_selection = (v_transport.sel(x=x_array, y=y_array) * v_dir_array).where(
-        u_v_array == "u, v"
+        u_v_array == "uv"
     )
-    uv_u_selection["location"] = uv_u_selection.location + 1
+    
+    uv_selection = uv_u_selection.fillna(0) + uv_v_selection.fillna(0)
 
 combined_array = (
     u_selection.fillna(0)
     + v_selection.fillna(0)
-    + uv_u_selection.fillna(0)
-    + uv_v_selection.fillna(0)
+    + uv_selection.fillna(0)
+    #+ uv_u_selection.fillna(0)
+    #+ uv_v_selection.fillna(0)
 )
 
 combined_array["lon"] = lon_array
 combined_array["lat"] = lat_array
-combined_array = combined_array.where(combined_array != 0).rename("transport")
+combined_array = combined_array.where(combined_array != 0, drop = True).rename("transport")
 
 # %%
 combined_array = combined_array.assign_attrs(
@@ -201,8 +206,27 @@ fig, ax = plt.subplots(dpi=300)
 
 fig = combined_array.mean(dim="time").plot(ax=ax, add_colorbar=False)  # .contourf
 plt.gca().set_facecolor("dimgray")
-ax.set_ylim(400, 0)
-ax.set_ylabel("Levels [m]")
+max_lev = combined_array.lev.max()
+max_lev -= max_lev % -100
+ax.set_ylim(max_lev, 0)
+ax.set_ylabel("depth [m]")
 cbar = plt.colorbar(fig)
 cbar.set_label("transport [m s-1]")
-plt.suptitle("Horizontal fluxes into the Atlantic " + model)
+plt.suptitle(f"Horizontal fluxes over the {strait} - {model}")
+
+#%%
+
+fig, ax = plt.subplots()
+
+total_transport_EC.plot(label = 'EC')
+total_transport_atl.plot(label = 'Atl')
+transport_sk.plot(label = 'SK')
+
+total = (total_transport_EC + total_transport_atl + transport_sk)
+total.plot(label = 'total')
+
+plt.title(total.mean(dim = 'time'))
+
+plt.legend()
+
+
