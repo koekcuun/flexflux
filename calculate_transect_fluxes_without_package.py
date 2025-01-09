@@ -24,19 +24,19 @@ modellist = [
     "ACCESS-ESM1-5",
     "CanESM5",
     "CMCC-ESM2",
-    "CESM2-WACCM",  # made thkcello
-    "IPSL-CM6A-LR",  # timavg thkcello 1991-2020
-    "NorESM2-LM",  # timavg thkcello 1991-2020
+    "CESM2-WACCM", 
+    "IPSL-CM6A-LR",
+    "NorESM2-LM",  
 ]
 model = modellist[1]
 strait = "Atlantic"
 
 # %% Import model datasets
 data_dir = (
-    #  "//Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/testdata_straitflux/"
-    "/Users/matthew/Library/CloudStorage/OneDrive-SharedLibraries-NIOZ/"
-    + "NoSE rogue modelling - Documents/General/"
-    + "Modeldata for testing StraitFlux/"
+      "//Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/testdata_straitflux/"
+    # "/Users/matthew/Library/CloudStorage/OneDrive-SharedLibraries-NIOZ/"
+    # + "NoSE rogue modelling - Documents/General/"
+    # + "Modeldata for testing StraitFlux/"
 )
 thkcello_dir = data_dir
 
@@ -61,6 +61,8 @@ file_v = xr.open_dataset(data_dir + filenames.replace("variable", "vo"))
 file_u = xr.open_dataset(data_dir + filenames.replace("variable", "uo"))
 coords = func.reformat_coords(straitlist[strait])
 
+# TODO change preprocessing to xmip preprocessing
+
 v = func.preprocess_or_open_data(file_v)
 u = func.preprocess_or_open_data(file_u)
 t = func.preprocess_or_open_data(file_t)
@@ -76,7 +78,10 @@ vi = v.isel(lev=0, time=0).load()
 ui = u.isel(lev=0, time=0).load()
 ti = t.isel(lev=0, time=0).load()
 
-indices = func.get_uv_indices(ti, strait, coords)
+grid = func.check_Arakawa(ui, vi, ti, model)
+
+indices = func.get_uv_indices(ti, strait, coords, grid)
+
 x_range = (indices.x.min() - 1, indices.x.max() + 1)
 y_range = (indices.y.min() - 1, indices.y.max() + 1)
 time_range = ("1991-01", "2020-12")
@@ -151,87 +156,41 @@ for i, row in indices.iterrows():
 # TODO concatenate elements of transports with dims (indices, lev, time)
 # TODO deal with non-Arakawa A grids
 
-# %% transform the product
-# u_transformed, v_transformed = func.transform_Arakawa(grid, u_sub, v_sub)
-# x_width_transf, y_width_transf = func.transform_Arakawa(grid, x_width_sub, y_width_sub)
+u_velocities = xr.concat(transports['u_velocity'].values(), dim = 'cell_selection').assign_coords(
+    {'cell_selection': range(len(indices))})
+v_velocities = xr.concat(transports['v_velocity'].values(), dim = 'cell_selection').assign_coords(
+    {'cell_selection': range(len(indices))})
+v_fluxes = xr.concat(transports['v_flux'].values(), dim = 'cell_selection').assign_coords(u_velocities.coords)
+u_fluxes = xr.concat(transports['u_flux'].values(), dim = 'cell_selection').assign_coords(v_velocities.coords)
 
-# deltazu, deltazv = func.calc_dz_faces(deltaz_sub)
+#%%
 
-# x_vertical_plane_area = x_width.dxv * deltazv
-# y_vertical_plane_area = y_width.dyu * deltazu
-
-# u_transport = u_sub.uo  # .uo * y_vertical_plane_area)
-# v_transport = v_sub.vo  # .vo * x_vertical_plane_area)
-
-# %%
-# x_array = xr.DataArray(indices.x, dims="location")
-# y_array = xr.DataArray(indices.y, dims="location")
-# lon_array = xr.DataArray(indices.lon, dims="location")
-# lat_array = xr.DataArray(indices.lat, dims="location")
-# u_v_array = xr.DataArray(indices.u_v, dims="location")
-# u_dir_array = xr.DataArray(indices.dir_u, dims="location")
-# v_dir_array = xr.DataArray(indices.dir_v, dims="location")
-
-# with xr.set_options(keep_attrs=True):
-#     u_selection = (u_transport.sel(x=x_array, y=y_array) * u_dir_array).where(
-#         u_v_array == "u"
-#     )
-#     v_selection = (v_transport.sel(x=x_array, y=y_array) * v_dir_array).where(
-#         u_v_array == "v"
-#     )
-#     uv_u_selection = (u_transport.sel(x=x_array, y=y_array) * u_dir_array).where(
-#         u_v_array == "uv"
-#     )
-
-#     uv_v_selection = (v_transport.sel(x=x_array, y=y_array) * v_dir_array).where(
-#         u_v_array == "uv"
-#     )
-
-#     uv_selection = uv_u_selection.fillna(0) + uv_v_selection.fillna(0)
-
-# combined_array = (
-#     u_selection.fillna(0) + v_selection.fillna(0) + uv_selection.fillna(0)
-#     # + uv_u_selection.fillna(0)
-#     # + uv_v_selection.fillna(0)
-# )
-
-# combined_array["lon"] = lon_array
-# combined_array["lat"] = lat_array
-# combined_array = combined_array.where(combined_array != 0, drop=True).rename(
-#     "transport"
-# )
-
-# # %%
-# combined_array = combined_array.assign_attrs(
-#     standard_name="sea_water_velocity",
-#     long_name="Sea Water Velocity",
-#     units="m s-1",
-# )
-
-# total_transport_over_depth = combined_array.sum(dim="lev")
-
-# total_transport = total_transport_over_depth.sum(dim="location").rename("transport")
+transport = v_fluxes.fillna(0) + u_fluxes.fillna(0)
+transport = transport.assign_coords(u_velocities.coords).where(transport != 0).rename(
+        "transport").assign_attrs(standard_name = "horizontal_flux",
+                                  long_name = 'Horizontal flux',
+                                  units = 'm3 s-1')
 
 # %%
 
-# fig, ax = plt.subplots(dpi=300)
+fig, ax = plt.subplots(dpi=300)
 
-# fig = combined_array.mean(dim="time").plot(ax=ax, add_colorbar=False)  # .contourf
-# plt.gca().set_facecolor("dimgray")
-# max_lev = combined_array.lev.max()
-# max_lev -= max_lev % -100
-# ax.set_ylim(max_lev, 0)
-# ax.set_ylabel("depth [m]")
-# cbar = plt.colorbar(fig)
-# cbar.set_label("transport [m s-1]")
-# plt.suptitle(f"Horizontal fluxes over the {strait} - {model}")
-# ax.grid()
+fig = transport.mean(dim="time").plot(ax=ax, x = 'cell_selection', add_colorbar=False, zorder = 2)
+plt.gca().set_facecolor("dimgray")
+max_lev = transport.where(transport.notnull(), drop = True).lev.max()
+max_lev -= max_lev % -100
+ax.set_ylim(max_lev, 0)
 
-# # %%
+cbar = plt.colorbar(fig)
+cbar.set_label("transport [m3 s-1]")
+plt.suptitle(f"Horizontal fluxes over the {strait} - {model}")
+ax.grid(zorder = -1)
 
-# fig, ax = plt.subplots()
+# %%
 
-# total_transport_EC.plot(label="EC")
+fig, ax = plt.subplots()
+
+transport.sum(dim = ['cell_selection', 'lev']).plot(label=strait)
 # total_transport_atl.plot(label="Atl")
 # transport_sk.plot(label="SK")
 
@@ -240,4 +199,4 @@ for i, row in indices.iterrows():
 
 # plt.title(total.mean(dim="time"))
 
-# plt.legend()
+plt.legend()

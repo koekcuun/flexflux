@@ -17,6 +17,106 @@ import preprocessing as sf_prepro
 
 # %%
 
+def preprocess_or_open_data(file):
+    """
+    Check if the input data is a string or a file, and handle accordingly.
+    Preprocess the file using preprocessing.py
+
+    """
+
+    if isinstance(file, str):
+        ds = xr.open_mfdataset(file, preprocess=sf_prepro._preprocess)
+    elif isinstance(file, xr.Dataset):
+        ds = sf_prepro._preprocess(file)
+    else:
+        raise TypeError(
+            "Please provide either a string (file path) or an xarray Dataset."
+        )
+
+    return ds
+
+
+def reformat_coords(user_coords):
+    """Convert coordinates from user-provided format to the format needed by functions
+    here internally.
+
+    Parameters
+    ----------
+    user_coords : list
+        Coordinates of waypoints along the transect as
+            [[lat0, lon0], [lat1, lon1], [lat2, lon2] ...]
+
+    Returns
+    -------
+    list
+        Coordinates as required by internal functions:
+            [[lat0, lon0, lat1, lon1], [lat1, lon1, lat2, lon2], ...]
+    """
+    coords = []
+    for i in range(len(user_coords) - 1):
+        coords.append([*user_coords[i], *user_coords[i + 1]])
+    return coords
+
+
+def check_Arakawa(u_data, v_data, T_data, model):
+    # check how the u and the v data are staggered compared to the tracer data
+
+    u = u_data.load()
+    v = v_data.load()
+    t = T_data.load()
+
+    # get the index that is the middle of y
+    mid_t_index = int(len(t.y) / 2)
+
+    mid_u_lat = u.lat[mid_t_index, 0]
+    mid_u_lon = u.lon[mid_t_index, 0]
+    mid_v_lat = v.lat[mid_t_index, 0]
+    mid_v_lon = v.lon[mid_t_index, 0]
+    mid_t_lat = t.lat[mid_t_index, 0]
+    mid_t_lon = t.lon[mid_t_index, 0]
+
+    # MPI is on an Arakawa C grid
+    if model in ["MPI-ESM1-2-LR", "MPI-ESM1-2-HR"]:
+        grid = "Arakawa-C"
+
+    # u and v on the same lats and lons as tracer: Arakawa A
+    elif (
+        mid_u_lat == mid_v_lat
+        and mid_u_lon == mid_v_lon
+        and mid_u_lat == mid_t_lat
+        and mid_u_lon == mid_t_lon
+    ):
+        grid = "Arakawa-A"
+
+    # u and v on the same lats and lons, but not on the same lats and lons
+    # as the trancer: Arakawa B
+    elif (
+        mid_u_lat == mid_v_lat
+        and mid_u_lon == mid_v_lon
+        and mid_u_lat != mid_t_lat
+        and mid_u_lon != mid_t_lon
+    ):
+        grid = "Arakawa-B"
+
+    # u on the same lats but not the same lons as tracer,
+    # v on the same lons but not the same lats as tracer: Arakawa C
+    elif (
+        mid_u_lat == mid_t_lat
+        and mid_v_lat != mid_t_lat
+        and mid_v_lon == mid_t_lon
+        and mid_u_lon != mid_t_lon
+    ):
+        grid = "Arakawa-C"
+
+    # I don't exactly know how Arakawa E works.
+    elif mid_u_lat == mid_t_lat == mid_v_lat and mid_u_lon != mid_t_lon != mid_v_lon:
+        grid = "Arakawa-E"
+
+    else:
+        raise ValueError("Grid not recognized; please check manually.")
+
+    return grid
+
 
 def generate_latlons(coords_section, res):
     """Generate latitude and longitude indices for a transect between two geographical
@@ -178,29 +278,7 @@ def select_next_points(Tdataset, x_1, y_1, lat_2, lon_2):
     return movement_map[min(distances, key=distances.get)]
 
 
-def reformat_coords(user_coords):
-    """Convert coordinates from user-provided format to the format needed by functions
-    here internally.
-
-    Parameters
-    ----------
-    user_coords : list
-        Coordinates of waypoints along the transect as
-            [[lat0, lon0], [lat1, lon1], [lat2, lon2] ...]
-
-    Returns
-    -------
-    list
-        Coordinates as required by internal functions:
-            [[lat0, lon0, lat1, lon1], [lat1, lon1, lat2, lon2], ...]
-    """
-    coords = []
-    for i in range(len(user_coords) - 1):
-        coords.append([*user_coords[i], *user_coords[i + 1]])
-    return coords
-
-
-def get_uv_indices(Tdataset, strait, coords, res=0.1):
+def get_uv_indices(Tdataset, strait, coords, grid, res=0.1):
     # u_transport, v_transport,
     """
     Run the functions check_res(), def_indices(), select_first_point(),
@@ -256,350 +334,164 @@ def get_uv_indices(Tdataset, strait, coords, res=0.1):
     indices["dist_x"] = np.nan
     indices["dist_y"] = np.nan
     indices = indices.reset_index(drop=True)
-
-    for i in range(len(indices)):
-        x1 = indices.x.loc[i]
-        y1 = indices.y.loc[i]
-        lat1 = Tdataset.sel(x=x1, y=y1).lat.item()
-        lon1 = Tdataset.sel(x=x1, y=y1).lon.item()
-        # For the first point in the transect only
-        if i == 0:
-            x2 = indices.x.loc[i + 1]
-            y2 = indices.y.loc[i + 1]
-            lat2 = Tdataset.sel(x=x2, y=y2).lat.item()
-            lon2 = Tdataset.sel(x=x2, y=y2).lon.item()
-            # second cell below or above first cell
-            if x2 == x1:
-                # transect is over y-axis | so use x-velocity -> (uo)
-                u_v = "u"
-                dist_x = 0
-                dist_y = distance(lat1, lon1, lat2, lon2)
-                # ^ for the first cell, we don't have a previous cell, so we assume
-                #   distance to the next cell centre corresponds to the edge length
-                if y2 > y1:
-                    # increase in y, so transect direction is upwards, so to get uo
-                    # to the right of the transect: uo
-                    dir_u = 1
-                    dir_v = 0
-                elif y2 < y1:
-                    # decrease in y, so transect direction is downwards, uo is directed
-                    # to the right of the transect: -uo
-                    dir_u = -1
-                    dir_v = 0
-            # second cell left or right from first cell
-            elif y2 == y1:
-                # transect is over x-axis - so use y-velocity ^ (vo)
-                u_v = "v"
-                dist_x = distance(lat1, lon1, lat2, lon2)
-                dist_y = 0
-                # ^ for the first cell, we don't have a previous cell, so we assume
-                #   distance to the next cell centre corresponds to the edge length
-                if x2 > x1:
-                    # increase in x, so transect is towards the right, vo is directed
-                    # to the right of the transect (downwards): -vo
-                    dir_u = 0
-                    dir_v = -1
-                elif x2 < x1:
-                    # decrease in x, so transect is towards the right, so to get vo
-                    # to the right (upwards) of the transect: vo
-                    dir_u = 0
-                    dir_v = 1
-        # For the final point in the transect only
-        elif i == len(indices) - 1:
-            x0 = indices.x.loc[i - 1]
-            y0 = indices.y.loc[i - 1]
-            lat0 = Tdataset.sel(x=x0, y=y0).lat.item()
-            lon0 = Tdataset.sel(x=x0, y=y0).lon.item()
-            # penultimate cell below or above final cell
-            if x0 == x1:
-                # transect is over y-axis | so use x-velocity -> (uo)
-                u_v = "u"
-                dist_x = 0
-                dist_y = distance(lat0, lon0, lat1, lon1)
-                if y1 > y0:
-                    # increase in y, so transect direction is upwards, so to get uo
-                    # to the right of the transect: uo
-                    dir_u = 1
-                    dir_v = 0
-                elif y1 < y0:
-                    # decrease in y, so transect direction is downwards, uo is directed
-                    # to the right of the transect: -uo
-                    dir_u = -1
-                    dir_v = 0
-            # penultimate cell left or right from final cell
-            elif y1 == y0:
-                # transect is over x-axis - so use y-velocity ^ (vo)
-                u_v = "v"
-                dist_x = distance(lat0, lon0, lat1, lon1)
-                dist_y = 0
-                if x1 > x0:
-                    # increase in x, so transect is towards the right, vo is directed
-                    # to the right of the transect (downwards): -vo
-                    dir_u = 0
-                    dir_v = -1
-                elif x1 < x0:
-                    # decrease in x, so transect is towards the right, so to get vo
-                    # to the right (upwards) of the transect: vo
-                    dir_u = 0
-                    dir_v = 1
-        # For all other points in the transect after the first one
-        else:
-            x0 = indices.x.loc[i - 1]
-            y0 = indices.y.loc[i - 1]
-            x2 = indices.x.loc[i + 1]
-            y2 = indices.y.loc[i + 1]
-            lat0 = Tdataset.sel(x=x0, y=y0).lat.item()
-            lon0 = Tdataset.sel(x=x0, y=y0).lon.item()
-            lat2 = Tdataset.sel(x=x2, y=y2).lat.item()
-            lon2 = Tdataset.sel(x=x2, y=y2).lon.item()
-            if (x0 == x1) & (y1 == y2):  # up/down then left/right
-                dist_x = distance(lat1, lon1, lat2, lon2)
-                dist_y = distance(lat0, lon0, lat1, lon1)
-                if (y0 < y1) & (x1 < x2):  # up then right
-                    u_v = ""
-                    dir_u = 0
-                    dir_v = 0
-                elif (y0 < y1) & (x1 > x2):  # up then left
-                    u_v = "uv"
-                    dir_u = 1
-                    dir_v = 1
-                elif (y0 > y1) & (x1 < x2):  # down then right
-                    u_v = "uv"
-                    dir_u = -1
-                    dir_v = -1
-                elif (y0 > y1) & (x1 > x2):  # down then left
-                    u_v = ""
-                    dir_u = 0
-                    dir_v = 0
-            elif (y0 == y1) & (x1 == x2):  # left/right then up/down
-                dist_x = distance(lat0, lon0, lat1, lon1)
-                dist_y = distance(lat1, lon1, lat2, lon2)
-                if (x0 < x1) & (y1 < y2):  # right then up
-                    u_v = "uv"
-                    dir_u = 1
-                    dir_v = -1
-                elif (x0 > x1) & (y1 < y2):  # left then up
-                    u_v = ""
-                    dir_u = 0
-                    dir_v = 0
-                elif (x0 < x1) & (y1 > y2):  # right then down
-                    u_v = ""
-                    dir_u = 0
-                    dir_v = 0
-                elif (x0 > x1) & (y1 > y2):  # left then down
-                    u_v = "uv"
-                    dir_u = -1
-                    dir_v = 1
-            elif x0 == x1 == x2:  # up/down then up/down
-                dist_x = 0
-                dist_y = distance(lat0, lon0, lat2, lon2) / 2
-                u_v = "u"
-                if y0 < y2:  # up then up
-                    dir_u = 1
-                    dir_v = 0
-                # case ↓
-                elif y0 > y2:  # down then down
-                    dir_u = -1
-                    dir_v = 0
-            elif y0 == y1 == y2:  # left/right then left/right
-                dist_x = distance(lat0, lon0, lat2, lon2) / 2
-                dist_y = 0
-                u_v = "v"
-                if x0 < x2:  # right then right
-                    dir_u = 0
-                    dir_v = -1
-                if x0 > x2:  # left then left
-                    dir_u = 0
-                    dir_v = 1
-        indices.loc[i] = [x1, y1, lat1, lon1, u_v, dir_u, dir_v, dist_x, dist_y]
+    
+    if grid in ("Arakawa-A", "Arakawa-B", "Arakawa-C"):
+        print(f'Grid is {grid}; the code works for Arakawa A at this point, ' +
+              'but we also use it for Arakawa B and C for now.')
+        for i in range(len(indices)):
+            x1 = indices.x.loc[i]
+            y1 = indices.y.loc[i]
+            lat1 = Tdataset.sel(x=x1, y=y1).lat.item()
+            lon1 = Tdataset.sel(x=x1, y=y1).lon.item()
+            # For the first point in the transect only
+            if i == 0:
+                x2 = indices.x.loc[i + 1]
+                y2 = indices.y.loc[i + 1]
+                lat2 = Tdataset.sel(x=x2, y=y2).lat.item()
+                lon2 = Tdataset.sel(x=x2, y=y2).lon.item()
+                # second cell below or above first cell
+                if x2 == x1:
+                    # transect is over y-axis | so use x-velocity -> (uo)
+                    u_v = "u"
+                    dist_x = 0
+                    dist_y = distance(lat1, lon1, lat2, lon2)
+                    # ^ for the first cell, we don't have a previous cell, so we assume
+                    #   distance to the next cell centre corresponds to the edge length
+                    if y2 > y1:
+                        # increase in y, so transect direction is upwards, so to get uo
+                        # to the right of the transect: uo
+                        dir_u = 1
+                        dir_v = 0
+                    elif y2 < y1:
+                        # decrease in y, so transect direction is downwards, uo is directed
+                        # to the right of the transect: -uo
+                        dir_u = -1
+                        dir_v = 0
+                # second cell left or right from first cell
+                elif y2 == y1:
+                    # transect is over x-axis - so use y-velocity ^ (vo)
+                    u_v = "v"
+                    dist_x = distance(lat1, lon1, lat2, lon2)
+                    dist_y = 0
+                    # ^ for the first cell, we don't have a previous cell, so we assume
+                    #   distance to the next cell centre corresponds to the edge length
+                    if x2 > x1:
+                        # increase in x, so transect is towards the right, vo is directed
+                        # to the right of the transect (downwards): -vo
+                        dir_u = 0
+                        dir_v = -1
+                    elif x2 < x1:
+                        # decrease in x, so transect is towards the right, so to get vo
+                        # to the right (upwards) of the transect: vo
+                        dir_u = 0
+                        dir_v = 1
+            # For the final point in the transect only
+            elif i == len(indices) - 1:
+                x0 = indices.x.loc[i - 1]
+                y0 = indices.y.loc[i - 1]
+                lat0 = Tdataset.sel(x=x0, y=y0).lat.item()
+                lon0 = Tdataset.sel(x=x0, y=y0).lon.item()
+                # penultimate cell below or above final cell
+                if x0 == x1:
+                    # transect is over y-axis | so use x-velocity -> (uo)
+                    u_v = "u"
+                    dist_x = 0
+                    dist_y = distance(lat0, lon0, lat1, lon1)
+                    if y1 > y0:
+                        # increase in y, so transect direction is upwards, so to get uo
+                        # to the right of the transect: uo
+                        dir_u = 1
+                        dir_v = 0
+                    elif y1 < y0:
+                        # decrease in y, so transect direction is downwards, uo is directed
+                        # to the right of the transect: -uo
+                        dir_u = -1
+                        dir_v = 0
+                # penultimate cell left or right from final cell
+                elif y1 == y0:
+                    # transect is over x-axis - so use y-velocity ^ (vo)
+                    u_v = "v"
+                    dist_x = distance(lat0, lon0, lat1, lon1)
+                    dist_y = 0
+                    if x1 > x0:
+                        # increase in x, so transect is towards the right, vo is directed
+                        # to the right of the transect (downwards): -vo
+                        dir_u = 0
+                        dir_v = -1
+                    elif x1 < x0:
+                        # decrease in x, so transect is towards the right, so to get vo
+                        # to the right (upwards) of the transect: vo
+                        dir_u = 0
+                        dir_v = 1
+            # For all other points in the transect after the first one
+            else:
+                x0 = indices.x.loc[i - 1]
+                y0 = indices.y.loc[i - 1]
+                x2 = indices.x.loc[i + 1]
+                y2 = indices.y.loc[i + 1]
+                lat0 = Tdataset.sel(x=x0, y=y0).lat.item()
+                lon0 = Tdataset.sel(x=x0, y=y0).lon.item()
+                lat2 = Tdataset.sel(x=x2, y=y2).lat.item()
+                lon2 = Tdataset.sel(x=x2, y=y2).lon.item()
+                if (x0 == x1) & (y1 == y2):  # up/down then left/right
+                    dist_x = distance(lat1, lon1, lat2, lon2)
+                    dist_y = distance(lat0, lon0, lat1, lon1)
+                    if (y0 < y1) & (x1 < x2):  # up then right
+                        u_v = ""
+                        dir_u = 0
+                        dir_v = 0
+                    elif (y0 < y1) & (x1 > x2):  # up then left
+                        u_v = "uv"
+                        dir_u = 1
+                        dir_v = 1
+                    elif (y0 > y1) & (x1 < x2):  # down then right
+                        u_v = "uv"
+                        dir_u = -1
+                        dir_v = -1
+                    elif (y0 > y1) & (x1 > x2):  # down then left
+                        u_v = ""
+                        dir_u = 0
+                        dir_v = 0
+                elif (y0 == y1) & (x1 == x2):  # left/right then up/down
+                    dist_x = distance(lat0, lon0, lat1, lon1)
+                    dist_y = distance(lat1, lon1, lat2, lon2)
+                    if (x0 < x1) & (y1 < y2):  # right then up
+                        u_v = "uv"
+                        dir_u = 1
+                        dir_v = -1
+                    elif (x0 > x1) & (y1 < y2):  # left then up
+                        u_v = ""
+                        dir_u = 0
+                        dir_v = 0
+                    elif (x0 < x1) & (y1 > y2):  # right then down
+                        u_v = ""
+                        dir_u = 0
+                        dir_v = 0
+                    elif (x0 > x1) & (y1 > y2):  # left then down
+                        u_v = "uv"
+                        dir_u = -1
+                        dir_v = 1
+                elif x0 == x1 == x2:  # up/down then up/down
+                    dist_x = 0
+                    dist_y = distance(lat0, lon0, lat2, lon2) / 2
+                    u_v = "u"
+                    if y0 < y2:  # up then up
+                        dir_u = 1
+                        dir_v = 0
+                    # case ↓
+                    elif y0 > y2:  # down then down
+                        dir_u = -1
+                        dir_v = 0
+                elif y0 == y1 == y2:  # left/right then left/right
+                    dist_x = distance(lat0, lon0, lat2, lon2) / 2
+                    dist_y = 0
+                    u_v = "v"
+                    if x0 < x2:  # right then right
+                        dir_u = 0
+                        dir_v = -1
+                    if x0 > x2:  # left then left
+                        dir_u = 0
+                        dir_v = 1
+        
+            indices.loc[i] = [x1, y1, lat1, lon1, u_v, dir_u, dir_v, dist_x, dist_y]
     return indices
-
-
-def indices_plot(indices, ds, var, model, strait, x_range, y_range):
-    """
-    Create a plot of the indices on a map.
-
-    """
-
-    fig, ax = plt.subplots(dpi=300)
-
-    plt.pcolormesh((ds[var] / ds[var]), cmap="tab20c")
-
-    plt.xticks(np.arange(x_range[0] - 5, x_range[1] + 5, 1), minor=True)
-    plt.yticks(np.arange(y_range[0] - 5, y_range[1] + 5, 1), minor=True)
-    plt.xticks(np.arange(x_range[0] - 5, x_range[1] + 5, 2))
-    plt.yticks(np.arange(y_range[0] - 5, y_range[1] + 5, 2))
-
-    plt.xlim(x_range[0] - 5, x_range[1] + 5)
-    plt.ylim(y_range[0] - 5, y_range[1] + 5)
-
-    u_indices = indices.loc[indices.u_v.isin(["u", "u, v"])]
-    v_indices = indices.loc[indices.u_v.isin(["v", "u, v"])]
-
-    plt.scatter(
-        u_indices.x, u_indices.y, color="tab:red", s=250, marker="_", zorder=5
-    )  # "$\u2191$")
-    plt.scatter(
-        v_indices.x, v_indices.y, color="tab:red", s=250, marker="|", zorder=5
-    )  # "$\u2192$")
-
-    plt.title(model + " " + strait, fontsize=14)
-    plt.ylabel("y", fontsize=14)
-    plt.xlabel("x", fontsize=14)
-
-    plt.grid(which="both", axis="both", zorder=-1)
-
-    plt.show()
-
-
-def calc_dxdy(u, v):
-    """
-    Calculate distances between grid points in x and y directions, on the u and v grid.
-
-    Parameters:
-        u, v (xarray.DataArray): Velocity data.
-
-    Returns:
-        dx, dy (xarray.Dataset): Distances in meters.
-    """
-
-    dx = xr.zeros_like(v[["vo"]], dtype=float).rename(
-        {"vo": "dxv"}
-    )  # Create empty arrays for dx
-    dy = xr.zeros_like(u[["uo"]], dtype=float).rename(
-        {"uo": "dyu"}
-    )  # Create empty arrays for dy
-    dx.dxv.attrs = {
-        "long_name": "x distance between grid points",
-        "units": "m",
-        "description": "Distance between x grid points (v-grid).",
-    }
-    dy.dyu.attrs = {
-        "long_name": "y distance between grid points",
-        "units": "m",
-        "description": "Distance between y grid points (u-grid).",
-    }
-    for i in u.y.values[0:-1]:
-        lat1 = (u.sel(y=i).coords["lat"] + u.sel(y=i - 1).coords["lat"]) / 2
-        lon1 = (u.sel(y=i).coords["lon"] + u.sel(y=i - 1).coords["lon"]) / 2
-        lat2 = (u.sel(y=i).coords["lat"] + u.sel(y=i + 1).coords["lat"]) / 2
-        lon2 = (u.sel(y=i).coords["lon"] + u.sel(y=i + 1).coords["lon"]) / 2
-        dy.loc[{"y": i}] = distance(lat1, lon1, lat2, lon2) * 1000  # convert to meters
-    for j in u.x.values[0:-1]:
-        lat1 = (v.sel(x=j).coords["lat"] + v.sel(x=j - 1).coords["lat"]) / 2
-        lon1 = (v.sel(x=j).coords["lon"] + v.sel(x=j - 1).coords["lon"]) / 2
-        lat2 = (v.sel(x=j).coords["lat"] + v.sel(x=j + 1).coords["lat"]) / 2
-        lon2 = (v.sel(x=j).coords["lon"] + v.sel(x=j + 1).coords["lon"]) / 2
-        dx.loc[{"x": j}] = distance(lat1, lon1, lat2, lon2) * 1000  # convert to meters
-    return dx, dy
-
-
-def calc_dz_faces(deltaz):
-    print("calc dz at cell faces")
-    deltazu = xr.zeros_like(deltaz)
-    deltazv = xr.zeros_like(deltaz)
-
-    for i in range(len(deltaz.y) - 1):
-        for j in range(len(deltaz.x) - 1):
-            p = np.nansum(deltaz.isel(y=i, x=slice(j, j + 2)).values, axis=0).argmin()
-            y_value = deltaz.y.isel(y=i).values
-            x_value = deltaz.x.isel(x=j).values
-            if p == 0:
-                deltazu.loc[{"y": y_value, "x": x_value}] = deltaz.isel(y=i, x=j).values
-            if p == 1:
-                deltazu.loc[{"y": y_value, "x": x_value}] = deltaz.isel(
-                    y=i, x=j + 1
-                ).values
-
-    for j in range(len(deltaz.x) - 1):
-        for i in range(len(deltaz.y) - 1):
-            p = np.nansum(deltaz.isel(y=slice(i, i + 2), x=j), axis=0).argmin()
-            y_value = deltaz.y.isel(y=i).values
-            x_value = deltaz.x.isel(x=j).values
-            if p == 0:
-                deltazv.loc[{"y": y_value, "x": x_value}] = deltaz.isel(y=i, x=j).values
-            if p == 1:
-                deltazv.loc[{"y": y_value, "x": x_value}] = deltaz.isel(
-                    y=i + 1, x=j
-                ).values
-
-    return deltazu, deltazv
-
-
-def preprocess_or_open_data(file):
-    """
-    Check if the input data is a string or a file, and handle accordingly.
-    Preprocess the file using preprocessing.py
-
-    """
-
-    if isinstance(file, str):
-        ds = xr.open_mfdataset(file, preprocess=sf_prepro._preprocess)
-    elif isinstance(file, xr.Dataset):
-        ds = sf_prepro._preprocess(file)
-    else:
-        raise TypeError(
-            "Please provide either a string (file path) or an xarray Dataset."
-        )
-
-    return ds
-
-
-def check_Arakawa(u_data, v_data, T_data, model):
-    # check how the u and the v data are staggered compared to the tracer data
-
-    u = u_data.load()
-    v = v_data.load()
-    t = T_data.load()
-
-    # get the index that is the middle of y
-    mid_t_index = int(len(t.y) / 2)
-
-    mid_u_lat = u.lat[mid_t_index, 0]
-    mid_u_lon = u.lon[mid_t_index, 0]
-    mid_v_lat = v.lat[mid_t_index, 0]
-    mid_v_lon = v.lon[mid_t_index, 0]
-    mid_t_lat = t.lat[mid_t_index, 0]
-    mid_t_lon = t.lon[mid_t_index, 0]
-
-    # MPI is on an Arakawa C grid
-    if model in ["MPI-ESM1-2-LR", "MPI-ESM1-2-HR"]:
-        grid = "Arakawa-C"
-
-    # u and v on the same lats and lons as tracer: Arakawa A
-    elif (
-        mid_u_lat == mid_v_lat
-        and mid_u_lon == mid_v_lon
-        and mid_u_lat == mid_t_lat
-        and mid_u_lon == mid_t_lon
-    ):
-        grid = "Arakawa-A"
-
-    # u and v on the same lats and lons, but not on the same lats and lons
-    # as the trancer: Arakawa B
-    elif (
-        mid_u_lat == mid_v_lat
-        and mid_u_lon == mid_v_lon
-        and mid_u_lat != mid_t_lat
-        and mid_u_lon != mid_t_lon
-    ):
-        grid = "Arakawa-B"
-
-    # u on the same lats but not the same lons as tracer,
-    # v on the same lons but not the same lats as tracer: Arakawa C
-    elif (
-        mid_u_lat == mid_t_lat
-        and mid_v_lat != mid_t_lat
-        and mid_v_lon == mid_t_lon
-        and mid_u_lon != mid_t_lon
-    ):
-        grid = "Arakawa-C"
-
-    # I don't exactly know how Arakawa E works.
-    elif mid_u_lat == mid_t_lat == mid_v_lat and mid_u_lon != mid_t_lon != mid_v_lon:
-        grid = "Arakawa-E"
-
-    else:
-        raise ValueError("Grid not recognized; please check manually.")
-
-    return grid
