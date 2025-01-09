@@ -82,6 +82,24 @@ def reformat_years(user_years):
     return years
 
 
+def calc_dz(z, t):
+
+    deptho = z["deptho"]
+    lev_bnds = t["lev_bounds"]
+    lev = t["lev"]
+
+    thkcello = lev_bnds.isel(bnds=1) - lev_bnds.isel(bnds=0)
+    thkcello.rename("thkcello")
+
+    thkcello = thkcello.where(lev_bnds.isel(bnds=1) <= deptho)
+
+    output_ds = xr.Dataset(
+        {"thkcello": thkcello, "lev": lev, "x": t["x"], "y": t["y"], "deptho": deptho}
+    )
+
+    return output_ds
+
+
 def check_Arakawa(u_data, v_data, T_data, model):
     # check how the u and the v data are staggered compared to the tracer data
 

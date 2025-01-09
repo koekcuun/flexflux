@@ -1,6 +1,7 @@
 # %%
 import matplotlib.pyplot as plt
 import xarray as xr
+from tqdm import tqdm
 
 import functions_to_calculate_transect_fluxes_witouth_a_package as func
 
@@ -28,8 +29,8 @@ modellist = [
     "IPSL-CM6A-LR",
     "NorESM2-LM",  
 ]
-model = modellist[0]
-strait = "Atlantic"
+model = modellist[5]
+strait = "SF_English_Channel"
 
 # %% Import model datasets
 data_dir = (
@@ -96,9 +97,9 @@ u_sub = u.sel(x=slice(*x_range), y=slice(*y_range), time=slice(*time_range))
 
 # make sure that time is never in deltaz dims
 if "time" in z.dims:
-    z_sub = z.mean(dim="time").sel(x=slice(*x_range), y=slice(*y_range))
-else:
-    z_sub = z.sel(x=slice(*x_range), y=slice(*y_range))
+    z = z.mean(dim="time").sel(x=slice(*x_range), y=slice(*y_range))
+
+z_sub = z.sel(x=slice(*x_range), y=slice(*y_range))
 
 # %% PLOTTING
 fig, ax = plt.subplots(dpi=300)
@@ -137,13 +138,14 @@ ax.scatter(indices.loc[0].x, indices.loc[0].y, c="xkcd:dodger blue", s=5, zorder
 ax.set_aspect(1)
 ax.set_xlabel("x (u)")
 ax.set_ylabel("y (v)")
+ax.set_title(f'gridcells selected {model} {strait}')
 
 # %%
 transports = {"u_velocity": {}, "v_velocity": {}, "u_flux": {}, "v_flux": {}}
-for i, row in indices.iterrows():
+for i, row in tqdm(indices.iterrows(), total = indices.shape[0]):
     transports["u_velocity"][i] = u.uo.sel(x=row.x, y=row.y) * row.dir_u
     transports["v_velocity"][i] = v.vo.sel(x=row.x, y=row.y) * row.dir_v
-for i, row in indices.iterrows():
+for i, row in tqdm(indices.iterrows(), total = indices.shape[0]):
     transports["u_flux"][i] = (
         transports["u_velocity"][i]
         * row.dist_y
@@ -156,9 +158,10 @@ for i, row in indices.iterrows():
         * z.thkcello.sel(x=row.x, y=row.y)
         * 1000
     )
-# TODO concatenate elements of transports with dims (indices, lev, time)
+# TODO this step is slow, why?
 # TODO deal with non-Arakawa A grids
 
+#%%
 u_velocities = xr.concat(transports['u_velocity'].values(), dim = 'cell_selection').assign_coords(
     {'cell_selection': range(len(indices))})
 v_velocities = xr.concat(transports['v_velocity'].values(), dim = 'cell_selection').assign_coords(
@@ -169,6 +172,8 @@ u_fluxes = xr.concat(transports['u_flux'].values(), dim = 'cell_selection').assi
 #%%
 
 transport = v_fluxes.fillna(0) + u_fluxes.fillna(0)
+transport = transport.where(transport != 0)
+
 transport = transport.assign_coords(u_velocities.coords).where(transport != 0).rename(
         "transport").assign_attrs(standard_name = "horizontal_flux",
                                   long_name = 'Horizontal flux',
