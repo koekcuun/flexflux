@@ -58,6 +58,30 @@ def reformat_coords(user_coords):
     return coords
 
 
+def reformat_years(user_years):
+    """Convert coordinates from user-provided format to the format needed by functions
+    here internally.
+
+    Parameters
+    ----------
+    user_coords : list
+        Coordinates of waypoints along the transect as
+            [[lat0, lon0], [lat1, lon1], [lat2, lon2] ...]
+
+    Returns
+    -------
+    list
+        Coordinates as required by internal functions:
+            [[lat0, lon0, lat1, lon1], [lat1, lon1, lat2, lon2], ...]
+    """
+    years = []
+    
+    user_years_split = user_years.split('-')
+    for i in range(len(user_years_split)):
+        years.append(user_years_split[i][:4] + '-' + user_years_split[i][4:])
+    return years
+
+
 def check_Arakawa(u_data, v_data, T_data, model):
     # check how the u and the v data are staggered compared to the tracer data
 

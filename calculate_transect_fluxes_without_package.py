@@ -28,19 +28,22 @@ modellist = [
     "IPSL-CM6A-LR",
     "NorESM2-LM",  
 ]
-model = modellist[1]
+model = modellist[0]
 strait = "Atlantic"
 
 # %% Import model datasets
 data_dir = (
-      "//Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/testdata_straitflux/"
+      "/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/02_mod_1991-2020/00_gn_199101-202012/"
     # "/Users/matthew/Library/CloudStorage/OneDrive-SharedLibraries-NIOZ/"
     # + "NoSE rogue modelling - Documents/General/"
     # + "Modeldata for testing StraitFlux/"
 )
-thkcello_dir = data_dir
+thkcello_dir = "/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/01_mod_noyear_vars/00_gn/"
+save_dir = (
+    "/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/horizontal_fluxes/"
+)
 
-years = "201001-201012"
+years = "199101-202012"
 if model == "CanESM5":
     member = "r1i1p2f1"
 else:
@@ -84,7 +87,7 @@ indices = func.get_uv_indices(ti, strait, coords, grid)
 
 x_range = (indices.x.min() - 1, indices.x.max() + 1)
 y_range = (indices.y.min() - 1, indices.y.max() + 1)
-time_range = ("1991-01", "2020-12")
+time_range = func.reformat_years(years)
 
 # subset the dataset for x range, y range and time range
 t_sub = t.sel(x=slice(*x_range), y=slice(*y_range), time=slice(*time_range))
@@ -190,13 +193,16 @@ ax.grid(zorder = -1)
 
 fig, ax = plt.subplots()
 
-transport.sum(dim = ['cell_selection', 'lev']).plot(label=strait)
-# total_transport_atl.plot(label="Atl")
-# transport_sk.plot(label="SK")
+(transport.sum(dim = ['cell_selection', 'lev']) / 1e6).plot(label=strait)
 
-# total = total_transport_EC + total_transport_atl + transport_sk
-# total.plot(label="total")
+plt.ylabel('transport [Sv]')
 
-# plt.title(total.mean(dim="time"))
+plt.title(f"Horizontal fluxes over the {strait} - {model}")
 
 plt.legend()
+
+#%%
+
+savename = f'{save_dir}{strait}_water_fluxes_{model}_{years}.nc'
+transport.to_netcdf(savename)
+
