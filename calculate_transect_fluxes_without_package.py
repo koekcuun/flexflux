@@ -29,8 +29,9 @@ modellist = [
     "IPSL-CM6A-LR",
     "NorESM2-LM",  
 ]
-model = modellist[5]
+model = modellist[0]
 strait = "SF_English_Channel"
+product = 'carbon'
 
 # %% Import model datasets
 data_dir = (
@@ -63,6 +64,7 @@ else:
 file_t = xr.open_dataset(data_dir + filenames.replace("variable", "thetao"))
 file_v = xr.open_dataset(data_dir + filenames.replace("variable", "vo"))
 file_u = xr.open_dataset(data_dir + filenames.replace("variable", "uo"))
+file_c = xr.open_dataset(data_dir + filenames.replace("variable", "dissic"))
 coords = func.reformat_coords(straitlist[strait])
 
 # TODO change preprocessing to xmip preprocessing
@@ -71,6 +73,7 @@ v = func.preprocess_or_open_data(file_v)
 u = func.preprocess_or_open_data(file_u)
 t = func.preprocess_or_open_data(file_t)
 z = func.preprocess_or_open_data(file_z)
+c = func.preprocess_or_open_data(file_c)
 
 if "thkcello" in z.variables:
     z = z
@@ -145,6 +148,7 @@ transports = {"u_velocity": {}, "v_velocity": {}, "u_flux": {}, "v_flux": {}}
 for i, row in tqdm(indices.iterrows(), total = indices.shape[0]):
     transports["u_velocity"][i] = u.uo.sel(x=row.x, y=row.y) * row.dir_u
     transports["v_velocity"][i] = v.vo.sel(x=row.x, y=row.y) * row.dir_v
+
 for i, row in tqdm(indices.iterrows(), total = indices.shape[0]):
     transports["u_flux"][i] = (
         transports["u_velocity"][i]
@@ -158,6 +162,16 @@ for i, row in tqdm(indices.iterrows(), total = indices.shape[0]):
         * z.thkcello.sel(x=row.x, y=row.y)
         * 1000
     )
+    if product == 'carbon':
+        transports["u_flux"][i] = (
+            transports["u_flux"][i]
+            * c.dissic.sel(x=row.x, y=row.y)
+        )
+        transports["v_flux"][i] = (
+            transports["u_flux"][i]
+            * c.dissic.sel(x=row.x, y=row.y)
+        )
+        
 # TODO this step is slow, why?
 # TODO deal with non-Arakawa A grids
 
@@ -198,9 +212,14 @@ ax.grid(zorder = -1)
 
 fig, ax = plt.subplots()
 
-(transport.sum(dim = ['cell_selection', 'lev']) / 1e6).plot(label=strait)
+if product == 'water':
+    (transport.sum(dim = ['cell_selection', 'lev']) / 1e6).plot(label=strait)
+    plt.ylabel('transport [Sv]')
+    
+elif product == 'carbon':
+    transport.sum(dim = ['cell_selection', 'lev']).plot(label=strait)
+    plt.ylabel('transport mol s-1')
 
-plt.ylabel('transport [Sv]')
 
 plt.title(f"Horizontal fluxes over the {strait} - {model}")
 
@@ -208,6 +227,6 @@ plt.legend()
 
 #%%
 
-savename = f'{save_dir}{strait}_water_fluxes_{model}_{years}.nc'
+savename = f'{save_dir}{strait}_{product}_fluxes_{model}_{years}.nc'
 transport.to_netcdf(savename)
 
