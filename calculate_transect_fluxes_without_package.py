@@ -30,8 +30,8 @@ modellist = [
     "NorESM2-LM",  
 ]
 model = modellist[0]
-strait = "SF_English_Channel"
-product = 'carbon'
+strait = "Atlantic"
+product = 'water'
 
 # %% Import model datasets
 data_dir = (
@@ -89,8 +89,8 @@ grid = func.check_Arakawa(ui, vi, ti, model)
 
 indices = func.get_uv_indices(ti, strait, coords, grid)
 
-x_range = (indices.x.min() - 1, indices.x.max() + 1)
-y_range = (indices.y.min() - 1, indices.y.max() + 1)
+x_range = (indices.Tx.min() - 1, indices.Tx.max() + 1)
+y_range = (indices.Ty.min() - 1, indices.Ty.max() + 1)
 time_range = func.reformat_years(years)
 
 # subset the dataset for x range, y range and time range
@@ -114,30 +114,32 @@ for y in t_sub.y:
 for x in t_sub.x:
     ax.axvline(x + 0.5, c="xkcd:dark", alpha=0.2)
 for i, section in indices.iterrows():
-    ax.scatter(section.x, section.y, c="xkcd:strawberry", s=5)
+    ax.scatter(section.Tx, section.Ty, c="xkcd:strawberry", s=5)
     if "u" in section.u_v:
+        # TODO fix this plot so that it works with the ux and uy coordinates and 
+        # not only the Tx and Ty indices
         ax.plot(
-            [section.x, section.x + 0.5 * section.dir_u],
-            [section.y, section.y],
+            [section.Tx, section.Tx + 0.5 * section.dir_u],
+            [section.Ty, section.Ty],
             c="xkcd:strawberry",
         )
         ax.plot(
-            [section.x + 0.5 * section.dir_u, section.x + 0.5 * section.dir_u],
-            [section.y - 0.5, section.y + 0.5],
+            [section.Tx + 0.5 * section.dir_u, section.Tx + 0.5 * section.dir_u],
+            [section.Ty - 0.5, section.Ty + 0.5],
             c="xkcd:dodger blue",
         )
     if "v" in section.u_v:
         ax.plot(
-            [section.x, section.x],
-            [section.y, section.y + 0.5 * section.dir_v],
+            [section.Tx, section.Tx],
+            [section.Ty, section.Ty + 0.5 * section.dir_v],
             c="xkcd:strawberry",
         )
         ax.plot(
-            [section.x - 0.5, section.x + 0.5],
-            [section.y + 0.5 * section.dir_v, section.y + 0.5 * section.dir_v],
+            [section.Tx - 0.5, section.Tx + 0.5],
+            [section.Ty + 0.5 * section.dir_v, section.Ty + 0.5 * section.dir_v],
             c="xkcd:dodger blue",
         )
-ax.scatter(indices.loc[0].x, indices.loc[0].y, c="xkcd:dodger blue", s=5, zorder=10)
+ax.scatter(indices.loc[0].Tx, indices.loc[0].Ty, c="xkcd:dodger blue", s=5, zorder=10)
 ax.set_aspect(1)
 ax.set_xlabel("x (u)")
 ax.set_ylabel("y (v)")
@@ -145,31 +147,39 @@ ax.set_title(f'gridcells selected {model} {strait}')
 
 # %%
 transports = {"u_velocity": {}, "v_velocity": {}, "u_flux": {}, "v_flux": {}}
+
+# TODO if arakawa a use uo and vo, if arakawa_b use:
+    # u_rolled_y
+    # v_rolled_x
+
 for i, row in tqdm(indices.iterrows(), total = indices.shape[0]):
-    transports["u_velocity"][i] = u.uo.sel(x=row.x, y=row.y) * row.dir_u
-    transports["v_velocity"][i] = v.vo.sel(x=row.x, y=row.y) * row.dir_v
+    
+    # TODO this is an important change!!!
+    transports["u_velocity"][i] = u.uo.sel(x=row.ux, y=row.uy) * row.dir_u
+    transports["v_velocity"][i] = v.vo.sel(x=row.vx, y=row.vy) * row.dir_v
 
 for i, row in tqdm(indices.iterrows(), total = indices.shape[0]):
     transports["u_flux"][i] = (
         transports["u_velocity"][i]
         * row.dist_y
-        * z.thkcello.sel(x=row.x, y=row.y)
+        * z.thkcello.sel(x=row.Tx, y=row.Ty)
         * 1000
     )
+   
     transports["v_flux"][i] = (
         transports["v_velocity"][i]
         * row.dist_x
-        * z.thkcello.sel(x=row.x, y=row.y)
+        * z.thkcello.sel(x=row.Tx, y=row.Ty)
         * 1000
     )
     if product == 'carbon':
         transports["u_flux"][i] = (
             transports["u_flux"][i]
-            * c.dissic.sel(x=row.x, y=row.y)
+            * c.dissic.sel(x=row.Tx, y=row.Ty)
         )
         transports["v_flux"][i] = (
             transports["u_flux"][i]
-            * c.dissic.sel(x=row.x, y=row.y)
+            * c.dissic.sel(x=row.Tx, y=row.Ty)
         )
         
 # TODO this step is slow, why?
@@ -180,18 +190,28 @@ u_velocities = xr.concat(transports['u_velocity'].values(), dim = 'cell_selectio
     {'cell_selection': range(len(indices))})
 v_velocities = xr.concat(transports['v_velocity'].values(), dim = 'cell_selection').assign_coords(
     {'cell_selection': range(len(indices))})
-v_fluxes = xr.concat(transports['v_flux'].values(), dim = 'cell_selection').assign_coords(u_velocities.coords)
-u_fluxes = xr.concat(transports['u_flux'].values(), dim = 'cell_selection').assign_coords(v_velocities.coords)
+# TODO now this doesnt work anymore because the indices are different. 
+v_fluxes = xr.concat(transports['v_flux'].values(), 
+                     dim = 'cell_selection',
+                     # this seems to work but I dont exactly know how
+                     coords = 'minimal', 
+                     compat = 'override'
+                     ).assign_coords(u_velocities.coords)
+u_fluxes = xr.concat(transports['u_flux'].values(), 
+                     dim = 'cell_selection',
+                     coords = 'minimal',
+                     compat = 'override'
+                     ).assign_coords(v_velocities.coords)
 
 #%%
 
 transport = v_fluxes.fillna(0) + u_fluxes.fillna(0)
 transport = transport.where(transport != 0)
 
-transport = transport.assign_coords(u_velocities.coords).where(transport != 0).rename(
-        "transport").assign_attrs(standard_name = "horizontal_flux",
-                                  long_name = 'Horizontal flux',
-                                  units = 'm3 s-1')
+transport = transport.assign_coords(u_velocities.coords).where(transport != 0).assign_attrs(
+    standard_name = "horizontal_flux",
+    long_name = 'Horizontal flux',
+    units = 'm3 s-1')
 
 # %%
 
@@ -228,5 +248,5 @@ plt.legend()
 #%%
 
 savename = f'{save_dir}{strait}_{product}_fluxes_{model}_{years}.nc'
-transport.to_netcdf(savename)
+transport.to_dataset(name = 'transport').to_netcdf(savename)
 
