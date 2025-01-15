@@ -124,35 +124,39 @@ def check_Arakawa(u_data, v_data, T_data, model):
 
     # u and v on the same lats and lons as tracer: Arakawa A
     elif (
-        mid_u_lat == mid_v_lat
-        and mid_u_lon == mid_v_lon
-        and mid_u_lat == mid_t_lat
-        and mid_u_lon == mid_t_lon
+        np.isclose(mid_u_lat, mid_v_lat)
+        and np.isclose(mid_u_lon, mid_v_lon)
+        and np.isclose(mid_u_lat, mid_t_lat)
+        and np.isclose(mid_u_lon, mid_t_lon)
     ):
         grid = "Arakawa-A"
 
     # u and v on the same lats and lons, but not on the same lats and lons
     # as the trancer: Arakawa B
     elif (
-        mid_u_lat == mid_v_lat
-        and mid_u_lon == mid_v_lon
-        and mid_u_lat != mid_t_lat
-        and mid_u_lon != mid_t_lon
+        np.isclose(mid_u_lat, mid_v_lat)
+        and np.isclose(mid_u_lon, mid_v_lon)
+        and ~np.isclose(mid_u_lat, mid_t_lat)
+        and ~np.isclose(mid_u_lon, mid_t_lon)
     ):
         grid = "Arakawa-B"
 
     # u on the same lats but not the same lons as tracer,
     # v on the same lons but not the same lats as tracer: Arakawa C
     elif (
-        mid_u_lat == mid_t_lat
-        and mid_v_lat != mid_t_lat
-        and mid_v_lon == mid_t_lon
-        and mid_u_lon != mid_t_lon
+        np.isclose(mid_u_lat, mid_t_lat)
+        and ~np.isclose(mid_v_lat, mid_t_lat)
+        and np.isclose(mid_v_lon, mid_t_lon)
+        and ~np.isclose(mid_u_lon, mid_t_lon)
     ):
         grid = "Arakawa-C"
 
     # I don't exactly know how Arakawa E works.
-    elif mid_u_lat == mid_t_lat == mid_v_lat and mid_u_lon != mid_t_lon != mid_v_lon:
+    elif (np.isclose(mid_u_lat, mid_t_lat) 
+          and np.isclose(mid_u_lat, mid_v_lat) 
+          and ~np.isclose(mid_u_lon, mid_t_lon)
+          and ~np.isclose(mid_u_lon, mid_v_lon)
+          ):
         grid = "Arakawa-E"
 
     else:

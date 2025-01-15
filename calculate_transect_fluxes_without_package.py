@@ -22,12 +22,12 @@ straitlist = {
     "oceanbox": [[64, -2], [64, 3], [60, 3], [60, -2], [64, -2]],
 }
 modellist = [
-    "ACCESS-ESM1-5",
-    "CanESM5",
-    "CMCC-ESM2",
-    "CESM2-WACCM", 
-    "IPSL-CM6A-LR",
-    "NorESM2-LM",  
+    "ACCESS-ESM1-5",    # Arakawa B
+    "CanESM5",          # Arakawa C
+    "CMCC-ESM2",        # Arakawa C
+    "CESM2-WACCM",      # Arakawa B
+    "IPSL-CM6A-LR",     # Arakawa C
+    "NorESM2-LM",       # Arakawa C
 ]
 model = modellist[0]
 strait = "Atlantic"
@@ -85,12 +85,14 @@ vi = v.isel(lev=0, time=0).load()
 ui = u.isel(lev=0, time=0).load()
 ti = t.isel(lev=0, time=0).load()
 
-grid = func.check_Arakawa(ui, vi, ti, model)
+Arakawa_grid = func.check_Arakawa(ui, vi, ti, model)
 
-indices = func.get_uv_indices(ti, strait, coords, grid)
+indices = func.get_uv_indices(ti, strait, coords, Arakawa_grid)
 
-x_range = (indices.Tx.min() - 1, indices.Tx.max() + 1)
-y_range = (indices.Ty.min() - 1, indices.Ty.max() + 1)
+# setting x and y range to be a bit bigger than the actual range to not lose
+# any data when rolling over the subset datasets
+x_range = (indices.Tx.min() - 2, indices.Tx.max() + 2)
+y_range = (indices.Ty.min() - 2, indices.Ty.max() + 2)
 time_range = func.reformat_years(years)
 
 # subset the dataset for x range, y range and time range
@@ -116,11 +118,10 @@ for x in t_sub.x:
 for i, section in indices.iterrows():
     ax.scatter(section.Tx, section.Ty, c="xkcd:strawberry", s=5)
     if "u" in section.u_v:
-        # TODO fix this plot so that it works with the ux and uy coordinates and 
-        # not only the Tx and Ty indices
+        # TODO how to plot for Arakawa B and C?
         ax.plot(
-            [section.Tx, section.Tx + 0.5 * section.dir_u],
-            [section.Ty, section.Ty],
+            [section.ux, section.ux + 0.5 * section.dir_u],
+            [section.uy, section.uy],
             c="xkcd:strawberry",
         )
         ax.plot(
@@ -130,8 +131,8 @@ for i, section in indices.iterrows():
         )
     if "v" in section.u_v:
         ax.plot(
-            [section.Tx, section.Tx],
-            [section.Ty, section.Ty + 0.5 * section.dir_v],
+            [section.vx, section.vx],
+            [section.vy, section.vy + 0.5 * section.dir_v],
             c="xkcd:strawberry",
         )
         ax.plot(
@@ -148,15 +149,24 @@ ax.set_title(f'gridcells selected {model} {strait}')
 # %%
 transports = {"u_velocity": {}, "v_velocity": {}, "u_flux": {}, "v_flux": {}}
 
-# TODO if arakawa a use uo and vo, if arakawa_b use:
-    # u_rolled_y
-    # v_rolled_x
+if Arakawa_grid == 'Arakawa-A':
+    for i, row in tqdm(indices.iterrows(), total = indices.shape[0]):
+        # select u_velocity from ux and uy and v_velocity from vx and vy
+        # TODO select on the entire dataset is slow, change for subsets?
+        transports["u_velocity"][i] = u.uo.sel(x=row.ux, y=row.uy) * row.dir_u
+        transports["v_velocity"][i] = v.vo.sel(x=row.vx, y=row.vy) * row.dir_v
 
-for i, row in tqdm(indices.iterrows(), total = indices.shape[0]):
-    
-    # TODO this is an important change!!!
-    transports["u_velocity"][i] = u.uo.sel(x=row.ux, y=row.uy) * row.dir_u
-    transports["v_velocity"][i] = v.vo.sel(x=row.vx, y=row.vy) * row.dir_v
+if Arakawa_grid == 'Arakawa-B':
+    # subset with xrange +-2 and yrange +-2, because rolling is quite slow
+    u_sub_rolled_y = u_sub.rolling(y = 2, min_periods = 1).mean()
+    v_sub_rolled_x = v_sub.rolling(x = 2, min_periods = 1).mean()
+
+    for i, row in tqdm(indices.iterrows(), total = indices.shape[0]):  
+        # select u_velocity from ux and uy and v_velocity from vx and vy
+        transports["u_velocity"][i] = (u_sub_rolled_y.uo.sel(x=row.ux, y=row.uy) 
+                                       * row.dir_u)
+        transports["v_velocity"][i] = (v_sub_rolled_x.vo.sel(x=row.vx, y=row.vy) 
+                                       * row.dir_v)
 
 for i, row in tqdm(indices.iterrows(), total = indices.shape[0]):
     transports["u_flux"][i] = (
@@ -165,6 +175,9 @@ for i, row in tqdm(indices.iterrows(), total = indices.shape[0]):
         * z.thkcello.sel(x=row.Tx, y=row.Ty)
         * 1000
     )
+    # set the tracer x and y coordinates
+    transports['u_flux'][i]['x'] = row.Tx
+    transports['u_flux'][i]['y'] = row.Ty
    
     transports["v_flux"][i] = (
         transports["v_velocity"][i]
@@ -172,6 +185,10 @@ for i, row in tqdm(indices.iterrows(), total = indices.shape[0]):
         * z.thkcello.sel(x=row.Tx, y=row.Ty)
         * 1000
     )
+    # set the tracer x and y coordinates
+    transports['v_flux'][i]['x'] = row.Tx
+    transports['v_flux'][i]['y'] = row.Ty
+    
     if product == 'carbon':
         transports["u_flux"][i] = (
             transports["u_flux"][i]
@@ -182,7 +199,6 @@ for i, row in tqdm(indices.iterrows(), total = indices.shape[0]):
             * c.dissic.sel(x=row.Tx, y=row.Ty)
         )
         
-# TODO this step is slow, why?
 # TODO deal with non-Arakawa A grids
 
 #%%
@@ -190,17 +206,12 @@ u_velocities = xr.concat(transports['u_velocity'].values(), dim = 'cell_selectio
     {'cell_selection': range(len(indices))})
 v_velocities = xr.concat(transports['v_velocity'].values(), dim = 'cell_selection').assign_coords(
     {'cell_selection': range(len(indices))})
-# TODO now this doesnt work anymore because the indices are different. 
+
 v_fluxes = xr.concat(transports['v_flux'].values(), 
                      dim = 'cell_selection',
-                     # this seems to work but I dont exactly know how
-                     coords = 'minimal', 
-                     compat = 'override'
                      ).assign_coords(u_velocities.coords)
 u_fluxes = xr.concat(transports['u_flux'].values(), 
                      dim = 'cell_selection',
-                     coords = 'minimal',
-                     compat = 'override'
                      ).assign_coords(v_velocities.coords)
 
 #%%
@@ -219,8 +230,9 @@ fig, ax = plt.subplots(dpi=300)
 
 fig = transport.mean(dim="time").plot(ax=ax, x = 'cell_selection', add_colorbar=False, zorder = 2)
 plt.gca().set_facecolor("dimgray")
-max_lev = transport.where(transport.notnull(), drop = True).lev.max()
-max_lev -= max_lev % -100
+#max_lev = transport.where(transport.notnull(), drop = True).lev.max()
+#max_lev -= max_lev % -100
+max_lev = 400
 ax.set_ylim(max_lev, 0)
 
 cbar = plt.colorbar(fig)
