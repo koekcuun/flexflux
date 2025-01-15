@@ -1,7 +1,6 @@
 # %%
 import matplotlib.pyplot as plt
 import xarray as xr
-from tqdm import tqdm
 
 import functions_to_calculate_transect_fluxes_witouth_a_package as func
 
@@ -10,6 +9,7 @@ straitlist = {
     "Shetland_Channel": [[58, -4], [60.5, -1]],
     "Norwegian_Trench": [[60.5, -1], [62, 7]],
     "SF_Skagerrak": [[56, 10], [61.5, 10]],
+    "Skagerrak_left": [[53, 9], [61.5, 7]],
     "SF_English_Channel": [[49, 0], [53, -1]],
     "Atlantic": [[58, -4], [60.5, -1], [62, 7]],
     "Atlantic_r": [[62, 7], [60.5, -1], [58, -4]],
@@ -29,9 +29,11 @@ modellist = [
     "IPSL-CM6A-LR",     # Arakawa C
     "NorESM2-LM",       # Arakawa C
 ]
-model = modellist[0]
-strait = "Atlantic"
+model = modellist[5]
+strait = "oceanbox"
 product = 'water'
+
+testing = False
 
 # %% Import model datasets
 data_dir = (
@@ -85,7 +87,9 @@ vi = v.isel(lev=0, time=0).load()
 ui = u.isel(lev=0, time=0).load()
 ti = t.isel(lev=0, time=0).load()
 
-Arakawa_grid = func.check_Arakawa(ui, vi, ti, model)
+#Arakawa_grid = func.check_Arakawa(ui, vi, ti, model)
+Arakawa_grid = 'Arakawa-B'
+print(Arakawa_grid)
 
 indices = func.get_uv_indices(ti, strait, coords, Arakawa_grid)
 
@@ -120,8 +124,8 @@ for i, section in indices.iterrows():
     if "u" in section.u_v:
         # TODO how to plot for Arakawa B and C?
         ax.plot(
-            [section.ux, section.ux + 0.5 * section.dir_u],
-            [section.uy, section.uy],
+            [section.Tx, section.Tx + 0.5 * section.dir_u],
+            [section.Ty, section.Ty],
             c="xkcd:strawberry",
         )
         ax.plot(
@@ -131,8 +135,8 @@ for i, section in indices.iterrows():
         )
     if "v" in section.u_v:
         ax.plot(
-            [section.vx, section.vx],
-            [section.vy, section.vy + 0.5 * section.dir_v],
+            [section.Tx, section.Tx],
+            [section.Ty, section.Ty + 0.5 * section.dir_v],
             c="xkcd:strawberry",
         )
         ax.plot(
@@ -149,26 +153,29 @@ ax.set_title(f'gridcells selected {model} {strait}')
 # %%
 transports = {"u_velocity": {}, "v_velocity": {}, "u_flux": {}, "v_flux": {}}
 
-if Arakawa_grid == 'Arakawa-A':
-    for i, row in tqdm(indices.iterrows(), total = indices.shape[0]):
+# For arakawa A, the selection of ux, uy, vx, vy is the same as for Arakawa B, 
+# But the gridpoints are already in the correct locations, so no rolling of the 
+# datasets is involved
+if Arakawa_grid in ['Arakawa-A', 'Arakawa-C']:
+    for i, row in indices.iterrows():
         # select u_velocity from ux and uy and v_velocity from vx and vy
-        # TODO select on the entire dataset is slow, change for subsets?
-        transports["u_velocity"][i] = u.uo.sel(x=row.ux, y=row.uy) * row.dir_u
-        transports["v_velocity"][i] = v.vo.sel(x=row.vx, y=row.vy) * row.dir_v
+        # used subsets because select on the entire dataset is slow
+        transports["u_velocity"][i] = u_sub.uo.sel(x=row.ux, y=row.uy) * row.dir_u
+        transports["v_velocity"][i] = v_sub.vo.sel(x=row.vx, y=row.vy) * row.dir_v
 
 if Arakawa_grid == 'Arakawa-B':
     # subset with xrange +-2 and yrange +-2, because rolling is quite slow
     u_sub_rolled_y = u_sub.rolling(y = 2, min_periods = 1).mean()
     v_sub_rolled_x = v_sub.rolling(x = 2, min_periods = 1).mean()
 
-    for i, row in tqdm(indices.iterrows(), total = indices.shape[0]):  
+    for i, row in indices.iterrows():  
         # select u_velocity from ux and uy and v_velocity from vx and vy
         transports["u_velocity"][i] = (u_sub_rolled_y.uo.sel(x=row.ux, y=row.uy) 
                                        * row.dir_u)
         transports["v_velocity"][i] = (v_sub_rolled_x.vo.sel(x=row.vx, y=row.vy) 
                                        * row.dir_v)
 
-for i, row in tqdm(indices.iterrows(), total = indices.shape[0]):
+for i, row in indices.iterrows():
     transports["u_flux"][i] = (
         transports["u_velocity"][i]
         * row.dist_y
@@ -259,6 +266,7 @@ plt.legend()
 
 #%%
 
-savename = f'{save_dir}{strait}_{product}_fluxes_{model}_{years}.nc'
-transport.to_dataset(name = 'transport').to_netcdf(savename)
+if testing == False:
+    savename = f'{save_dir}{strait}_{product}_fluxes_{model}_{years}.nc'
+    transport.to_dataset(name = 'transport').to_netcdf(savename)
 

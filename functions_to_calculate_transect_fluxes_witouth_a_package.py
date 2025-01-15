@@ -770,9 +770,9 @@ def get_uv_indices(Tdataset, strait, coords, grid, res=0.1):
                 (ux1, uy1, vx1, vy1, u_v, dir_u, dir_v, dist_x, dist_y) = (
                     get_uv_indices_Arakawa_A(indices, i, Tx1, Ty1, lat1, lon1, Tdataset)
                 )
-            elif grid == "Arakawa-B":
+            elif grid in ["Arakawa-B", "Arakawa-C"]:
                 (ux1, uy1, vx1, vy1, u_v, dir_u, dir_v, dist_x, dist_y) = (
-                    get_uv_indices_Arakawa_B(indices, i, Tx1, Ty1, lat1, lon1, Tdataset)
+                    get_uv_indices_Arakawa_B_or_C(indices, i, Tx1, Ty1, lat1, lon1, Tdataset)
                 )
 
         indices.loc[i] = [
@@ -877,7 +877,7 @@ def get_uv_indices_Arakawa_A(indices, i, Tx1, Ty1, lat1, lon1, Tdataset):
     return (ux1, uy1, vx1, vy1, u_v, dir_u, dir_v, dist_x, dist_y)
 
 
-def get_uv_indices_Arakawa_B(indices, i, Tx1, Ty1, lat1, lon1, Tdataset):
+def get_uv_indices_Arakawa_B_or_C(indices, i, Tx1, Ty1, lat1, lon1, Tdataset):
     # u_transport, v_transport,
     Tx0 = indices.Tx.loc[i - 1]
     Ty0 = indices.Ty.loc[i - 1]
