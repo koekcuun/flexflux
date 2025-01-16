@@ -29,11 +29,11 @@ modellist = [
     "IPSL-CM6A-LR",     # Arakawa C
     "NorESM2-LM",       # Arakawa C
 ]
-model = modellist[1]
-strait = "oceanbox"
+model = modellist[0]
+strait = "Atlantic"
 product = 'water'
 
-testing = True
+testing = False
 
 # %% Import model datasets
 data_dir = (

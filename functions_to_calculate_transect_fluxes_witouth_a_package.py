@@ -563,11 +563,11 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, res=0.1):
     for i in range(len(lon)):
         # for the first cell
         if i == 0:
-            x_1, y_1 = select_first_point(coords[0][0], coords[0][1], ti)
+            x_1, y_1 = select_first_point(lat[0], lon[0], ti)
             indices.loc[i] = [x_1, y_1]
         # for the last cell
         elif i == len(lon) -1:
-            x_1, y_1 = select_first_point(coords[0][0], coords[0][1], ti)
+            x_1, y_1 = select_first_point(lat[-1], lon[-1], ti)
             indices.loc[i] = [x_1, y_1]
         # for any other cell
         else:
