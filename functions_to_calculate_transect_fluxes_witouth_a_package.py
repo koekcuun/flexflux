@@ -544,7 +544,7 @@ def select_next_points(Tdataset, x_1, y_1, lat_2, lon_2):
 #     return indices
 
 
-def get_uv_indices(Tdataset, strait, coords, grid, res=0.1):
+def get_uv_indices(ti, strait, coords, Arakawa_grid, res=0.1):
     # u_transport, v_transport,
     """
     Run the functions check_res(), def_indices(), select_first_point(),
@@ -558,35 +558,66 @@ def get_uv_indices(Tdataset, strait, coords, grid, res=0.1):
     # create a new empty dataset to store the indices in
     indices = pd.DataFrame(columns=["Tx", "Ty"], index=range(len(lon)))
 
-    # select the first and the next x and y indices of the cells crossed by the
+    # select the first, last and next x and y indices of the cells crossed by the
     # transect
     for i in range(len(lon)):
+        # for the first cell
         if i == 0:
-            x_1, y_1 = select_first_point(coords[0][0], coords[0][1], Tdataset)
+            x_1, y_1 = select_first_point(coords[0][0], coords[0][1], ti)
             indices.loc[i] = [x_1, y_1]
+        # for the last cell
+        elif i == len(lon) -1:
+            x_1, y_1 = select_first_point(coords[0][0], coords[0][1], ti)
+            indices.loc[i] = [x_1, y_1]
+        # for any other cell
         else:
-            x_2, y_2 = select_next_points(Tdataset, x_1, y_1, lat[i], lon[i])
+            x_2, y_2 = select_next_points(ti, x_1, y_1, lat[i], lon[i])
 
-            # to provide circle:
-            if x_2 == len(Tdataset.x) - 1:
+            # If the transect is crossing the boundaries of the dataset
+            if x_2 == len(ti.x) - 1:
                 print("circle")
                 x_2 = 0
-            elif y_2 == len(Tdataset.y) - 1 and y_1 == len(Tdataset.y) - 1:
+            elif y_2 == len(ti.y) - 1 and y_1 == len(ti.y) - 1:
                 warnings.warn(
                     "Attention: Strait crossing the northern boundary -"
                     + " make sure correct indices are chosen!"
                 )
-                y_2 = len(Tdataset.y) - 1
-                x_2 = len(Tdataset.x) - 1 - indices[i - 1, 0]
+                y_2 = len(ti.y) - 1
+                x_2 = len(ti.x) - 1 - indices[i - 1, 0]
             indices.loc[i] = [x_2, y_2]
             x_1 = x_2
             y_1 = y_2
 
-    # remove duplicates:
-    indices = indices.drop_duplicates().copy()
-    # if first and last point of indices are the same:
-    if indices.head(1).values.all() == indices.tail(1).values.all():
-        indices = indices.drop(indices.tail(1).index).copy()
+    # remove consecutive duplicates:
+    cols = ['Tx', 'Ty']
+    indices = (indices[cols].loc[(indices[cols].shift() != indices[cols]).
+                                 any(axis = 1)].reset_index(drop = True))
+    
+    # deal with a closed loop in the transect
+    # find duplicates
+    duplicates = indices[cols][indices[cols].duplicated(keep=False)]
+    if len(duplicates) / 2 >= 1:
+        for txty, group in duplicates.groupby(['Tx', 'Ty']):
+            indices_to_drop = []
+            original_index = group.index[0]
+            duplicate_index = group.index[1]
+            
+            
+            if duplicate_index - original_index <= len(indices) / 2:
+                indices_to_drop = list(range(original_index + 1, duplicate_index))
+            
+            elif duplicate_index - original_index > len(indices) / 2:
+                if (original_index == 0) & (duplicate_index == len(indices)):
+                    print('keep first and last index')
+                else:
+                    indices_to_drop = list(range(duplicate_index + 1, len(indices)))
+                    indices_to_drop.extend(list(range(original_index)))
+            
+            indices = indices.drop(indices_to_drop)
+                
+    indices = (indices[cols].loc[(indices[cols].shift() != indices[cols]).
+                                 any(axis = 1)].reset_index(drop = True))            
+    
     assert indices.shape[0] > 1, (
         "Transect contains only a single grid cell, so flow direction is undefined"
         + " - try making it longer."
@@ -608,8 +639,8 @@ def get_uv_indices(Tdataset, strait, coords, grid, res=0.1):
     for i in range(len(indices)):
         Tx1 = indices.Tx.loc[i]
         Ty1 = indices.Ty.loc[i]
-        lat1 = Tdataset.sel(x=Tx1, y=Ty1).lat.item()
-        lon1 = Tdataset.sel(x=Tx1, y=Ty1).lon.item()
+        lat1 = ti.sel(x=Tx1, y=Ty1).lat.item()
+        lon1 = ti.sel(x=Tx1, y=Ty1).lon.item()
 
         # set the ux, uy, vx and vy, change them if needed
         ux1 = Tx1
@@ -621,8 +652,8 @@ def get_uv_indices(Tdataset, strait, coords, grid, res=0.1):
         if i == 0:
             Tx2 = indices.Tx.loc[i + 1]
             Ty2 = indices.Ty.loc[i + 1]
-            lat2 = Tdataset.sel(x=Tx2, y=Ty2).lat.item()
-            lon2 = Tdataset.sel(x=Tx2, y=Ty2).lon.item()
+            lat2 = ti.sel(x=Tx2, y=Ty2).lat.item()
+            lon2 = ti.sel(x=Tx2, y=Ty2).lon.item()
             # second cell below or above first cell
             if Tx2 == Tx1:
                 # transect is over y-axis | so use x-velocity -> (uo)
@@ -663,8 +694,8 @@ def get_uv_indices(Tdataset, strait, coords, grid, res=0.1):
         elif i == len(indices) - 1:
             Tx0 = indices.Tx.loc[i - 1]
             Ty0 = indices.Ty.loc[i - 1]
-            lat0 = Tdataset.sel(x=Tx0, y=Ty0).lat.item()
-            lon0 = Tdataset.sel(x=Tx0, y=Ty0).lon.item()
+            lat0 = ti.sel(x=Tx0, y=Ty0).lat.item()
+            lon0 = ti.sel(x=Tx0, y=Ty0).lon.item()
             # penultimate cell below or above final cell
             if Tx0 == Tx1:
                 # transect is over y-axis | so use x-velocity -> (uo)
@@ -766,13 +797,13 @@ def get_uv_indices(Tdataset, strait, coords, grid, res=0.1):
             #     if Tx0 > Tx2:  # left then left
             #         dir_u = 0
             #         dir_v = 1
-            if grid == "Arakawa-A":
+            if Arakawa_grid == "Arakawa-A":
                 (ux1, uy1, vx1, vy1, u_v, dir_u, dir_v, dist_x, dist_y) = (
-                    get_uv_indices_Arakawa_A(indices, i, Tx1, Ty1, lat1, lon1, Tdataset)
+                    get_uv_indices_Arakawa_A(indices, i, Tx1, Ty1, lat1, lon1, ti)
                 )
-            elif grid in ["Arakawa-B", "Arakawa-C"]:
+            elif Arakawa_grid in ["Arakawa-B", "Arakawa-C"]:
                 (ux1, uy1, vx1, vy1, u_v, dir_u, dir_v, dist_x, dist_y) = (
-                    get_uv_indices_Arakawa_B_or_C(indices, i, Tx1, Ty1, lat1, lon1, Tdataset)
+                    get_uv_indices_Arakawa_B_or_C(indices, i, Tx1, Ty1, lat1, lon1, ti)
                 )
 
         indices.loc[i] = [
@@ -794,7 +825,14 @@ def get_uv_indices(Tdataset, strait, coords, grid, res=0.1):
     indices[["ux", "uy", "vx", "vy", "dir_u", "dir_v"]] = indices[
         ["ux", "uy", "vx", "vy", "dir_u", "dir_v"]
     ].astype(int)
-
+    
+    # if first and last point of indices are the same:
+    if indices.head(1).values.all() == indices.tail(1).values.all():
+        indices = indices.drop(indices.tail(1).index).copy()
+    
+    # drop the first index
+    indices = indices.drop(indices.head(1).index).reset_index(drop = True)
+    
     return indices
 
 

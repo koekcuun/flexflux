@@ -29,11 +29,11 @@ modellist = [
     "IPSL-CM6A-LR",     # Arakawa C
     "NorESM2-LM",       # Arakawa C
 ]
-model = modellist[5]
+model = modellist[1]
 strait = "oceanbox"
 product = 'water'
 
-testing = False
+testing = True
 
 # %% Import model datasets
 data_dir = (
@@ -87,9 +87,7 @@ vi = v.isel(lev=0, time=0).load()
 ui = u.isel(lev=0, time=0).load()
 ti = t.isel(lev=0, time=0).load()
 
-#Arakawa_grid = func.check_Arakawa(ui, vi, ti, model)
-Arakawa_grid = 'Arakawa-B'
-print(Arakawa_grid)
+Arakawa_grid = func.check_Arakawa(ui, vi, ti, model)
 
 indices = func.get_uv_indices(ti, strait, coords, Arakawa_grid)
 
