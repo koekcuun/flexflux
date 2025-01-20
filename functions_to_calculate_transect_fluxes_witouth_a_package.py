@@ -589,19 +589,17 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, res=0.1):
             y_1 = y_2
 
     # remove consecutive duplicates:
-    cols = ['Tx', 'Ty']
-    indices = (indices[cols].loc[(indices[cols].shift() != indices[cols]).
+    indices = (indices[['Tx', 'Ty']].loc[(indices[['Tx', 'Ty']].shift() != indices[['Tx', 'Ty']]).
                                  any(axis = 1)].reset_index(drop = True))
     
     # deal with a closed loop in the transect
     # find duplicates
-    duplicates = indices[cols][indices[cols].duplicated(keep=False)]
-    if len(duplicates) / 2 >= 1:
+    duplicates = indices[['Tx', 'Ty']][indices[['Tx', 'Ty']].duplicated(keep=False)]
+    if len(duplicates) > 0:
         for txty, group in duplicates.groupby(['Tx', 'Ty']):
             indices_to_drop = []
             original_index = group.index[0]
             duplicate_index = group.index[1]
-            
             
             if duplicate_index - original_index <= len(indices) / 2:
                 indices_to_drop = list(range(original_index + 1, duplicate_index))
@@ -614,8 +612,10 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, res=0.1):
                     indices_to_drop.extend(list(range(original_index)))
             
             indices = indices.drop(indices_to_drop)
-                
-    indices = (indices[cols].loc[(indices[cols].shift() != indices[cols]).
+    
+    # check for consecutive duplicates again to make sure the middle cell isn't 
+    # included twice             
+    indices = (indices[['Tx', 'Ty']].loc[(indices[['Tx', 'Ty']].shift() != indices[['Tx', 'Ty']]).
                                  any(axis = 1)].reset_index(drop = True))            
     
     assert indices.shape[0] > 1, (
@@ -730,73 +730,6 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, res=0.1):
                     dir_v = 1
         # For all other points in the transect after the first one
         else:
-            # Tx0 = indices.Tx.loc[i - 1]
-            # Ty0 = indices.Ty.loc[i - 1]
-            # Tx2 = indices.Tx.loc[i + 1]
-            # Ty2 = indices.Ty.loc[i + 1]
-            # lat0 = Tdataset.sel(x=Tx0, y=Ty0).lat.item()
-            # lon0 = Tdataset.sel(x=Tx0, y=Ty0).lon.item()
-            # lat2 = Tdataset.sel(x=Tx2, y=Ty2).lat.item()
-            # lon2 = Tdataset.sel(x=Tx2, y=Ty2).lon.item()
-            # if (Tx0 == Tx1) & (Ty1 == Ty2):  # up/down then left/right
-            #     dist_x = distance(lat1, lon1, lat2, lon2)
-            #     dist_y = distance(lat0, lon0, lat1, lon1)
-            #     if (Ty0 < Ty1) & (Tx1 < Tx2):  # up then right
-            #         u_v = ""
-            #         dir_u = 0
-            #         dir_v = 0
-            #     elif (Ty0 < Ty1) & (Tx1 > Tx2):  # up then left
-            #         u_v = "uv"
-            #         dir_u = 1
-            #         dir_v = 1
-            #     elif (Ty0 > Ty1) & (Tx1 < Tx2):  # down then right
-            #         u_v = "uv"
-            #         dir_u = -1
-            #         dir_v = -1
-            #     elif (Ty0 > Ty1) & (Tx1 > Tx2):  # down then left
-            #         u_v = ""
-            #         dir_u = 0
-            #         dir_v = 0
-            # elif (Ty0 == Ty1) & (Tx1 == Tx2):  # left/right then up/down
-            #     dist_x = distance(lat0, lon0, lat1, lon1)
-            #     dist_y = distance(lat1, lon1, lat2, lon2)
-            #     if (Tx0 < Tx1) & (Ty1 < Ty2):  # right then up
-            #         u_v = "uv"
-            #         dir_u = 1
-            #         dir_v = -1
-            #     elif (Tx0 > Tx1) & (Ty1 < Ty2):  # left then up
-            #         u_v = ""
-            #         dir_u = 0
-            #         dir_v = 0
-            #     elif (Tx0 < Tx1) & (Ty1 > Ty2):  # right then down
-            #         u_v = ""
-            #         dir_u = 0
-            #         dir_v = 0
-            #     elif (Tx0 > Tx1) & (Ty1 > Ty2):  # left then down
-            #         u_v = "uv"
-            #         dir_u = -1
-            #         dir_v = 1
-            # elif Tx0 == Tx1 == Tx2:  # up/down then up/down
-            #     dist_x = 0
-            #     dist_y = distance(lat0, lon0, lat2, lon2) / 2
-            #     u_v = "u"
-            #     if Ty0 < Ty2:  # up then up
-            #         dir_u = 1
-            #         dir_v = 0
-            #     # case ↓
-            #     elif Ty0 > Ty2:  # down then down
-            #         dir_u = -1
-            #         dir_v = 0
-            # elif Ty0 == Ty1 == Ty2:  # left/right then left/right
-            #     dist_x = distance(lat0, lon0, lat2, lon2) / 2
-            #     dist_y = 0
-            #     u_v = "v"
-            #     if Tx0 < Tx2:  # right then right
-            #         dir_u = 0
-            #         dir_v = -1
-            #     if Tx0 > Tx2:  # left then left
-            #         dir_u = 0
-            #         dir_v = 1
             if Arakawa_grid == "Arakawa-A":
                 (ux1, uy1, vx1, vy1, u_v, dir_u, dir_v, dist_x, dist_y) = (
                     get_uv_indices_Arakawa_A(indices, i, Tx1, Ty1, lat1, lon1, ti)

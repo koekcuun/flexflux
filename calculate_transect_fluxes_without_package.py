@@ -8,9 +8,9 @@ import functions_to_calculate_transect_fluxes_witouth_a_package as func
 straitlist = {
     "Shetland_Channel": [[58, -4], [60.5, -1]],
     "Norwegian_Trench": [[60.5, -1], [62, 7]],
-    "SF_Skagerrak": [[56, 10], [61.5, 10]],
+    "Skagerrak": [[56, 10], [61.5, 10]],
     "Skagerrak_left": [[53, 9], [61.5, 7]],
-    "SF_English_Channel": [[49, 0], [53, -1]],
+    "English_Channel": [[49, 0], [53, -1]],
     "Atlantic": [[58, -4], [60.5, -1], [62, 7]],
     "Atlantic_r": [[62, 7], [60.5, -1], [58, -4]],
     "SF_Atlantic_test_straight": [[59, -4], [59, 9]],
@@ -29,8 +29,8 @@ modellist = [
     "IPSL-CM6A-LR",     # Arakawa C
     "NorESM2-LM",       # Arakawa C
 ]
-model = modellist[0]
-strait = "Atlantic"
+model = modellist[5]
+strait = "Skagerrak"
 product = 'water'
 
 testing = False
@@ -120,7 +120,7 @@ for x in t_sub.x:
 for i, section in indices.iterrows():
     ax.scatter(section.Tx, section.Ty, c="xkcd:strawberry", s=5)
     if "u" in section.u_v:
-        # TODO how to plot for Arakawa B and C?
+        # The plotting doesnt depend on Arakawa grid type
         ax.plot(
             [section.Tx, section.Tx + 0.5 * section.dir_u],
             [section.Ty, section.Ty],
@@ -203,8 +203,6 @@ for i, row in indices.iterrows():
             transports["u_flux"][i]
             * c.dissic.sel(x=row.Tx, y=row.Ty)
         )
-        
-# TODO deal with non-Arakawa A grids
 
 #%%
 u_velocities = xr.concat(transports['u_velocity'].values(), dim = 'cell_selection').assign_coords(
