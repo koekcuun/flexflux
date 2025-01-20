@@ -22,32 +22,42 @@ straitlist = {
     "oceanbox": [[64, -2], [64, 3], [60, 3], [60, -2], [64, -2]],
 }
 modellist = [
-    "ACCESS-ESM1-5",    # Arakawa B
-    "CanESM5",          # Arakawa C
-    "CMCC-ESM2",        # Arakawa C
-    "CESM2-WACCM",      # Arakawa B
-    "IPSL-CM6A-LR",     # Arakawa C
-    "NorESM2-LM",       # Arakawa C
+    "ACCESS-ESM1-5",  # Arakawa B
+    "CanESM5",  # Arakawa C
+    "CMCC-ESM2",  # Arakawa C
+    "CESM2-WACCM",  # Arakawa B
+    "IPSL-CM6A-LR",  # Arakawa C
+    "NorESM2-LM",  # Arakawa C
 ]
-model = modellist[5]
-strait = "Skagerrak"
-product = 'water'
+model = modellist[0]
+strait = "English_Channel"
+product = "water"
 
-testing = False
+saving = False
+testing_matthew = False
 
 # %% Import model datasets
-data_dir = (
-      "/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/02_mod_1991-2020/00_gn_199101-202012/"
-    # "/Users/matthew/Library/CloudStorage/OneDrive-SharedLibraries-NIOZ/"
-    # + "NoSE rogue modelling - Documents/General/"
-    # + "Modeldata for testing StraitFlux/"
-)
-thkcello_dir = "/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/01_mod_noyear_vars/00_gn/"
-save_dir = (
-    "/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/horizontal_fluxes/"
-)
+if testing_matthew:
+    data_dir = (
+         "/Users/matthew/Library/CloudStorage/OneDrive-SharedLibraries-NIOZ/"
+         + "NoSE rogue modelling - Documents/General/"
+         + "Modeldata for testing StraitFlux/"
+        )
+    thkcello_dir = data_dir
+    
+else:
+    data_dir = (
+    "/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/02_mod_1991-2020/00_gn_199101-202012/"
+    )
+    thkcello_dir = (
+        "/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/01_mod_noyear_vars/00_gn/"
+        )
+    save_dir = "/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/horizontal_fluxes/"
 
-years = "199101-202012"
+if testing_matthew:
+    years = "201001-201012"
+else:    
+    years = "199101-202012"
 if model == "CanESM5":
     member = "r1i1p2f1"
 else:
@@ -146,32 +156,34 @@ ax.scatter(indices.loc[0].Tx, indices.loc[0].Ty, c="xkcd:dodger blue", s=5, zord
 ax.set_aspect(1)
 ax.set_xlabel("x (u)")
 ax.set_ylabel("y (v)")
-ax.set_title(f'gridcells selected {model} {strait}')
+ax.set_title(f"gridcells selected {model} {strait}")
 
 # %%
 transports = {"u_velocity": {}, "v_velocity": {}, "u_flux": {}, "v_flux": {}}
 
-# For arakawa A, the selection of ux, uy, vx, vy is the same as for Arakawa B, 
-# But the gridpoints are already in the correct locations, so no rolling of the 
+# For arakawa A, the selection of ux, uy, vx, vy is the same as for Arakawa B,
+# But the gridpoints are already in the correct locations, so no rolling of the
 # datasets is involved
-if Arakawa_grid in ['Arakawa-A', 'Arakawa-C']:
+if Arakawa_grid in ["Arakawa-A", "Arakawa-C"]:
     for i, row in indices.iterrows():
         # select u_velocity from ux and uy and v_velocity from vx and vy
         # used subsets because select on the entire dataset is slow
         transports["u_velocity"][i] = u_sub.uo.sel(x=row.ux, y=row.uy) * row.dir_u
         transports["v_velocity"][i] = v_sub.vo.sel(x=row.vx, y=row.vy) * row.dir_v
 
-if Arakawa_grid == 'Arakawa-B':
+if Arakawa_grid == "Arakawa-B":
     # subset with xrange +-2 and yrange +-2, because rolling is quite slow
-    u_sub_rolled_y = u_sub.rolling(y = 2, min_periods = 1).mean()
-    v_sub_rolled_x = v_sub.rolling(x = 2, min_periods = 1).mean()
+    u_sub_rolled_y = u_sub.rolling(y=2, min_periods=1).mean()
+    v_sub_rolled_x = v_sub.rolling(x=2, min_periods=1).mean()
 
-    for i, row in indices.iterrows():  
+    for i, row in indices.iterrows():
         # select u_velocity from ux and uy and v_velocity from vx and vy
-        transports["u_velocity"][i] = (u_sub_rolled_y.uo.sel(x=row.ux, y=row.uy) 
-                                       * row.dir_u)
-        transports["v_velocity"][i] = (v_sub_rolled_x.vo.sel(x=row.vx, y=row.vy) 
-                                       * row.dir_v)
+        transports["u_velocity"][i] = (
+            u_sub_rolled_y.uo.sel(x=row.ux, y=row.uy) * row.dir_u
+        )
+        transports["v_velocity"][i] = (
+            v_sub_rolled_x.vo.sel(x=row.vx, y=row.vy) * row.dir_v
+        )
 
 for i, row in indices.iterrows():
     transports["u_flux"][i] = (
@@ -181,9 +193,9 @@ for i, row in indices.iterrows():
         * 1000
     )
     # set the tracer x and y coordinates
-    transports['u_flux'][i]['x'] = row.Tx
-    transports['u_flux'][i]['y'] = row.Ty
-   
+    transports["u_flux"][i]["x"] = row.Tx
+    transports["u_flux"][i]["y"] = row.Ty
+
     transports["v_flux"][i] = (
         transports["v_velocity"][i]
         * row.dist_x
@@ -191,78 +203,84 @@ for i, row in indices.iterrows():
         * 1000
     )
     # set the tracer x and y coordinates
-    transports['v_flux'][i]['x'] = row.Tx
-    transports['v_flux'][i]['y'] = row.Ty
-    
-    if product == 'carbon':
-        transports["u_flux"][i] = (
-            transports["u_flux"][i]
-            * c.dissic.sel(x=row.Tx, y=row.Ty)
+    transports["v_flux"][i]["x"] = row.Tx
+    transports["v_flux"][i]["y"] = row.Ty
+
+    if product == "carbon":
+        transports["u_flux"][i] = transports["u_flux"][i] * c.dissic.sel(
+            x=row.Tx, y=row.Ty
         )
-        transports["v_flux"][i] = (
-            transports["u_flux"][i]
-            * c.dissic.sel(x=row.Tx, y=row.Ty)
+        transports["v_flux"][i] = transports["u_flux"][i] * c.dissic.sel(
+            x=row.Tx, y=row.Ty
         )
 
-#%%
-u_velocities = xr.concat(transports['u_velocity'].values(), dim = 'cell_selection').assign_coords(
-    {'cell_selection': range(len(indices))})
-v_velocities = xr.concat(transports['v_velocity'].values(), dim = 'cell_selection').assign_coords(
-    {'cell_selection': range(len(indices))})
+# %%
+u_velocities = xr.concat(
+    transports["u_velocity"].values(), dim="cell_selection"
+).assign_coords({"cell_selection": range(len(indices))})
+v_velocities = xr.concat(
+    transports["v_velocity"].values(), dim="cell_selection"
+).assign_coords({"cell_selection": range(len(indices))})
 
-v_fluxes = xr.concat(transports['v_flux'].values(), 
-                     dim = 'cell_selection',
-                     ).assign_coords(u_velocities.coords)
-u_fluxes = xr.concat(transports['u_flux'].values(), 
-                     dim = 'cell_selection',
-                     ).assign_coords(v_velocities.coords)
+v_fluxes = xr.concat(
+    transports["v_flux"].values(),
+    dim="cell_selection",
+).assign_coords(u_velocities.coords)
+u_fluxes = xr.concat(
+    transports["u_flux"].values(),
+    dim="cell_selection",
+).assign_coords(v_velocities.coords)
 
-#%%
+# %%
 
 transport = v_fluxes.fillna(0) + u_fluxes.fillna(0)
 transport = transport.where(transport != 0)
 
-transport = transport.assign_coords(u_velocities.coords).where(transport != 0).assign_attrs(
-    standard_name = "horizontal_flux",
-    long_name = 'Horizontal flux',
-    units = 'm3 s-1')
+transport = (
+    transport.assign_coords(u_velocities.coords)
+    .where(transport != 0)
+    .assign_attrs(
+        standard_name="horizontal_flux", long_name="Horizontal flux", units="m3 s-1"
+    )
+)
 
 # %%
 
 fig, ax = plt.subplots(dpi=300)
 
-fig = transport.mean(dim="time").plot(ax=ax, x = 'cell_selection', add_colorbar=False, zorder = 2)
+fig = transport.mean(dim="time").plot(
+    ax=ax, x="cell_selection", add_colorbar=False, zorder=2
+)
 plt.gca().set_facecolor("dimgray")
-#max_lev = transport.where(transport.notnull(), drop = True).lev.max()
-#max_lev -= max_lev % -100
+# max_lev = transport.where(transport.notnull(), drop = True).lev.max()
+# max_lev -= max_lev % -100
 max_lev = 400
 ax.set_ylim(max_lev, 0)
 
 cbar = plt.colorbar(fig)
 cbar.set_label("transport [m3 s-1]")
 plt.suptitle(f"Horizontal fluxes over the {strait} - {model}")
-ax.grid(zorder = -1)
+ax.grid(zorder=-1)
 
 # %%
 
 fig, ax = plt.subplots()
 
-if product == 'water':
-    (transport.sum(dim = ['cell_selection', 'lev']) / 1e6).plot(label=strait)
-    plt.ylabel('transport [Sv]')
-    
-elif product == 'carbon':
-    transport.sum(dim = ['cell_selection', 'lev']).plot(label=strait)
-    plt.ylabel('transport mol s-1')
+if product == "water":
+    (transport.sum(dim=["cell_selection", "lev"]) / 1e6).plot(label=strait)
+    plt.ylabel("transport [Sv]")
+
+elif product == "carbon":
+    transport.sum(dim=["cell_selection", "lev"]).plot(label=strait)
+    plt.ylabel("transport mol s-1")
 
 
 plt.title(f"Horizontal fluxes over the {strait} - {model}")
 
 plt.legend()
 
-#%%
+# %%
 
-if testing == False:
-    savename = f'{save_dir}{strait}_{product}_fluxes_{model}_{years}.nc'
-    transport.to_dataset(name = 'transport').to_netcdf(savename)
-
+if saving == False:
+    savename = f"{save_dir}{strait}_{product}_fluxes_{model}_{years}.nc"
+    transport.to_dataset(name="transport").to_netcdf(savename)

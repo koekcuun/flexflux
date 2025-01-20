@@ -152,11 +152,12 @@ def check_Arakawa(u_data, v_data, T_data, model):
         grid = "Arakawa-C"
 
     # I don't exactly know how Arakawa E works.
-    elif (np.isclose(mid_u_lat, mid_t_lat) 
-          and np.isclose(mid_u_lat, mid_v_lat) 
-          and ~np.isclose(mid_u_lon, mid_t_lon)
-          and ~np.isclose(mid_u_lon, mid_v_lon)
-          ):
+    elif (
+        np.isclose(mid_u_lat, mid_t_lat)
+        and np.isclose(mid_u_lat, mid_v_lat)
+        and ~np.isclose(mid_u_lon, mid_t_lon)
+        and ~np.isclose(mid_u_lon, mid_v_lon)
+    ):
         grid = "Arakawa-E"
 
     else:
@@ -566,7 +567,7 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, res=0.1):
             x_1, y_1 = select_first_point(lat[0], lon[0], ti)
             indices.loc[i] = [x_1, y_1]
         # for the last cell
-        elif i == len(lon) -1:
+        elif i == len(lon) - 1:
             x_1, y_1 = select_first_point(lat[-1], lon[-1], ti)
             indices.loc[i] = [x_1, y_1]
         # for any other cell
@@ -589,35 +590,41 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, res=0.1):
             y_1 = y_2
 
     # remove consecutive duplicates:
-    indices = (indices[['Tx', 'Ty']].loc[(indices[['Tx', 'Ty']].shift() != indices[['Tx', 'Ty']]).
-                                 any(axis = 1)].reset_index(drop = True))
-    
+    indices = (
+        indices[["Tx", "Ty"]]
+        .loc[(indices[["Tx", "Ty"]].shift() != indices[["Tx", "Ty"]]).any(axis=1)]
+        .reset_index(drop=True)
+    )
+
     # deal with a closed loop in the transect
     # find duplicates
-    duplicates = indices[['Tx', 'Ty']][indices[['Tx', 'Ty']].duplicated(keep=False)]
+    duplicates = indices[["Tx", "Ty"]][indices[["Tx", "Ty"]].duplicated(keep=False)]
     if len(duplicates) > 0:
-        for txty, group in duplicates.groupby(['Tx', 'Ty']):
+        for txty, group in duplicates.groupby(["Tx", "Ty"]):
             indices_to_drop = []
             original_index = group.index[0]
             duplicate_index = group.index[1]
-            
+
             if duplicate_index - original_index <= len(indices) / 2:
                 indices_to_drop = list(range(original_index + 1, duplicate_index))
-            
+
             elif duplicate_index - original_index > len(indices) / 2:
                 if (original_index == 0) & (duplicate_index == len(indices)):
-                    print('keep first and last index')
+                    print("keep first and last index")
                 else:
                     indices_to_drop = list(range(duplicate_index + 1, len(indices)))
                     indices_to_drop.extend(list(range(original_index)))
-            
+
             indices = indices.drop(indices_to_drop)
-    
-    # check for consecutive duplicates again to make sure the middle cell isn't 
-    # included twice             
-    indices = (indices[['Tx', 'Ty']].loc[(indices[['Tx', 'Ty']].shift() != indices[['Tx', 'Ty']]).
-                                 any(axis = 1)].reset_index(drop = True))            
-    
+
+    # check for consecutive duplicates again to make sure the middle cell isn't
+    # included twice
+    indices = (
+        indices[["Tx", "Ty"]]
+        .loc[(indices[["Tx", "Ty"]].shift() != indices[["Tx", "Ty"]]).any(axis=1)]
+        .reset_index(drop=True)
+    )
+
     assert indices.shape[0] > 1, (
         "Transect contains only a single grid cell, so flow direction is undefined"
         + " - try making it longer."
@@ -758,14 +765,14 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, res=0.1):
     indices[["ux", "uy", "vx", "vy", "dir_u", "dir_v"]] = indices[
         ["ux", "uy", "vx", "vy", "dir_u", "dir_v"]
     ].astype(int)
-    
+
     # if first and last point of indices are the same:
     if indices.head(1).values.all() == indices.tail(1).values.all():
         indices = indices.drop(indices.tail(1).index).copy()
-    
+
     # drop the first index
-    indices = indices.drop(indices.head(1).index).reset_index(drop = True)
-    
+    indices = indices.drop(indices.head(1).index).reset_index(drop=True)
+
     return indices
 
 
