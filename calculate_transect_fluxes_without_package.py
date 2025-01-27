@@ -34,30 +34,19 @@ strait = "English_Channel"
 product = "water"
 
 saving = False
-testing_matthew = False
 
-# %% Import model datasets
-if testing_matthew:
-    data_dir = (
-         "/Users/matthew/Library/CloudStorage/OneDrive-SharedLibraries-NIOZ/"
-         + "NoSE rogue modelling - Documents/General/"
-         + "Modeldata for testing StraitFlux/"
-        )
-    thkcello_dir = data_dir
-    
-else:
-    data_dir = (
+# %% Import model datasets (native grid)
+
+data_dir = (
     "/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/02_mod_1991-2020/00_gn_199101-202012/"
     )
-    thkcello_dir = (
+thkcello_dir = (
         "/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/01_mod_noyear_vars/00_gn/"
         )
-    save_dir = "/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/horizontal_fluxes/"
+save_dir = "/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/horizontal_fluxes/"
 
-if testing_matthew:
-    years = "201001-201012"
-else:    
-    years = "199101-202012"
+years = "199101-202012"
+
 if model == "CanESM5":
     member = "r1i1p2f1"
 else:
@@ -79,8 +68,6 @@ file_u = xr.open_dataset(data_dir + filenames.replace("variable", "uo"))
 file_c = xr.open_dataset(data_dir + filenames.replace("variable", "dissic"))
 coords = func.reformat_coords(straitlist[strait])
 
-# TODO change preprocessing to xmip preprocessing
-
 v = func.preprocess_or_open_data(file_v)
 u = func.preprocess_or_open_data(file_u)
 t = func.preprocess_or_open_data(file_t)
@@ -92,14 +79,18 @@ if "thkcello" in z.variables:
 elif "deptho" in z.variables:
     z = func.calc_dz(z, t)
 
-# %% Calculate the indices from the full dataset
+# %% Determine the Arakawa grid type from the datasets - surface and one timestep
 vi = v.isel(lev=0, time=0).load()
 ui = u.isel(lev=0, time=0).load()
 ti = t.isel(lev=0, time=0).load()
 
 Arakawa_grid = func.check_Arakawa(ui, vi, ti, model)
 
+# %% Calculate the indices from the datasets - surface and one timestep
+
 indices = func.get_uv_indices(ti, strait, coords, Arakawa_grid)
+
+# %% Create subsets of the datasets based on the indices
 
 # setting x and y range to be a bit bigger than the actual range to not lose
 # any data when rolling over the subset datasets
@@ -188,21 +179,21 @@ if Arakawa_grid == "Arakawa-B":
 for i, row in indices.iterrows():
     transports["u_flux"][i] = (
         transports["u_velocity"][i]
-        * row.dist_y
+        # distance in km * 1000 = m
+        * row.dist_y * 1000
         * z.thkcello.sel(x=row.Tx, y=row.Ty)
-        * 1000
+        
+    )
+
+    transports["v_flux"][i] = (
+        transports["v_velocity"][i]
+        # distance in km * 1000 = m
+        * row.dist_x * 1000
+        * z.thkcello.sel(x=row.Tx, y=row.Ty)
     )
     # set the tracer x and y coordinates
     transports["u_flux"][i]["x"] = row.Tx
     transports["u_flux"][i]["y"] = row.Ty
-
-    transports["v_flux"][i] = (
-        transports["v_velocity"][i]
-        * row.dist_x
-        * z.thkcello.sel(x=row.Tx, y=row.Ty)
-        * 1000
-    )
-    # set the tracer x and y coordinates
     transports["v_flux"][i]["x"] = row.Tx
     transports["v_flux"][i]["y"] = row.Ty
 
