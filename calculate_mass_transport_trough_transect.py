@@ -29,11 +29,11 @@ modellist = [
     "IPSL-CM6A-LR",  # Arakawa C
     "NorESM2-LM",  # Arakawa C
 ]
-model = modellist[0]
+model = modellist[5]
 strait = "English_Channel"
 product = "water"
 
-saving = False
+saving = True
 
 # %% Import model datasets (native grid)
 
