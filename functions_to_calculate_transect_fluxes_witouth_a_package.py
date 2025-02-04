@@ -190,6 +190,7 @@ def def_latlons(strait, coords, res=0.1):
     lat_list = []
     lon_list = []
     for coords_section in coords:
+        print(coords_section)
         lats_temp, lons_temp = generate_latlons(coords_section, res)
         lat_list.append(lats_temp)
         lon_list.append(lons_temp)
