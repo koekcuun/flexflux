@@ -7,10 +7,11 @@ import matplotlib.pyplot as plt
 import xarray as xr
 import sys
 
-import functions_to_calculate_transect_fluxes_witouth_a_package as func
-
 sys.path.append('/Users/cuunkoek/Github/budget_calculations/')
+sys.path.append('/Users/cuunkoek/Github/manual_fluxes/')
+
 import definitions as defs
+import functions_to_calculate_transect_fluxes_witouth_a_package as func
 import plotting_functions as plotting
 
 # %%
@@ -18,12 +19,14 @@ import plotting_functions as plotting
 preprocess = func.preprocess_or_open_data
 
 modellist = defs.modellist
-model = modellist[1]
+model = modellist[0]
 settings = defs.settings_per_model[model]
 
-strait = "Atlantic"
+strait = "oceanbox"
 product = "water"
-years = "199101-202012"
+#years = "199101-202012"
+years = '207101-210012'
+yrs_strip = f"{years[0:4]}-{years[-6:-2]}"
 
 # if you want to loop trough multiple transects
 transects_wanted = ['Skagerrak_left', 'English_Channel', 'Atlantic', 'oceanbox']
@@ -33,18 +36,19 @@ coords = func.reformat_coords(transects[strait])
 
 
 # %% Import model datasets (native grid)
+basedir = "/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/"
 
-data_dir = ("/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/02_mod_1991-2020/00_gn_{years}")
-thkcello_dir = ("/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/01_mod_noyear_vars/00_gn/")
-save_dir = "/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/horizontal_fluxes/"
+data_dir = (f"{basedir}/02_mod_{yrs_strip}/00_gn_{years}/")
+thkcello_dir = (f"{basedir}01_mod_noyear_vars/00_gn/")
+save_dir = f"{basedir}horizontal_fluxes/"
 
 #%% read file_t, file_v, file_u, file_z    
-filenames = f"variable_Omon_{model}_{settings['member']}_{settings['Ogrid']}_years.nc"
+filenames = f"variable_Omon_{model}_{settings['member']}_{settings['Ogrid']}_{years}.nc"
 
 file_t = xr.open_dataset(data_dir + filenames.replace("variable", "thetao"))
 file_v = xr.open_dataset(data_dir + filenames.replace("variable", "vmo"))
 file_u = xr.open_dataset(data_dir + filenames.replace("variable", "umo"))
-file_c = xr.open_dataset(data_dir + filenames.replace("variable", "dissic"))
+#file_c = xr.open_dataset(data_dir + filenames.replace("variable", "dissic"))
 
 #%%
 
@@ -54,6 +58,7 @@ def transports(
         file_t,
         file_v,
         file_u,
+        years, 
         preprocess,
         file_c = '',
         product = 'water',
@@ -182,9 +187,12 @@ transport = transports(
         file_t,
         file_v,
         file_u,
+        years,
+        preprocess,
         product = 'water',
         plot_grid = True,
-        arrows = True)
+        arrows = True,
+        save_dir = save_dir)
 
 #%% plitting the cells over depth
 
