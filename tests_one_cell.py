@@ -14,8 +14,8 @@ import definitions as defs
 
 # %%
 
-years = "199101-202012"
-#years = "207101-210012"
+#years = "199101-202012"
+years = "207101-210012"
 
 # TODO add CESM > use uo and vo, then use defs.modellist
 modellist = [
@@ -24,12 +24,12 @@ modellist = [
     'CMCC-ESM2', 
     'IPSL-CM6A-LR',
     'NorESM2-LM']
-model = modellist[0]
+#model = modellist[0]
 
 # TODO assess preprocessing
 preprocess = func.preprocess_or_open_data
 settings_per_model = defs.settings_per_model
-settings = settings_per_model[model]
+#settings = settings_per_model[model]
 
 def kg_m2_s_to_kg_s(ds, var, cell_area, x, y):
     ds_1 = ds[var] * cell_area
@@ -133,7 +133,7 @@ def produce_one_cell_in_outflow(modellist, settings_per_model, time = False, lev
                         ds = ds.isel(lev = lev)
                     return ds
                 title = ("Water budget imbalance for one grid cell " +
-                         f"at lev index {lev}, averaged over time\n{yrs_strip}")
+                         f"at lev index {lev}, mean over time\n{yrs_strip}")
         else:
             if time:
                 def select_data(ds):
@@ -150,7 +150,7 @@ def produce_one_cell_in_outflow(modellist, settings_per_model, time = False, lev
                         ds = ds.sum('lev')
                     return ds
                 title = ("Water budget imbalance for one grid cell " +
-                         f"integrated over depth averaged over time\n{yrs_strip}")
+                         f"integrated over depth mean over time\n{yrs_strip}")
 
         u_out = select_data(u_1.umo)
         u_in = select_data(u_L.umo)
@@ -258,6 +258,7 @@ def make_plot(plotting_data, title, xlabels):
     axes[0].set_ylabel("Imbalance [Sv (mass)]")  
     axes[0].axhline(0, color='black', linewidth=0.8)    
     axes[0].set_ylim(-0.21, 0.21)
+    axes[0].set_title(title)
     # if '2100' in years:
     #     axes[0].set_ylim(-0.21, 0.21)
     # else:
@@ -311,8 +312,8 @@ def make_plot(plotting_data, title, xlabels):
     #     axes[1].set_ylim(-0.39, 0.25)
     axes[1].set_xticklabels(xlabels)
     
-    fig.suptitle(title)
-    plt.legend(bbox_to_anchor = (1.03, -0.15), ncol = 4)
+    
+    plt.legend(bbox_to_anchor = (1, -0.1), ncol = 4)
     plt.tight_layout()
     plt.show()
 

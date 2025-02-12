@@ -19,10 +19,10 @@ import plotting_functions as plotting
 preprocess = func.preprocess_or_open_data
 
 modellist = defs.modellist
-model = modellist[0]
-settings = defs.settings_per_model[model]
+model = modellist[2]
 
-strait = "oceanbox"
+
+strait = "English_Channel"
 product = "water"
 #years = "199101-202012"
 years = '207101-210012'
@@ -33,6 +33,7 @@ transects_wanted = ['Skagerrak_left', 'English_Channel', 'Atlantic', 'oceanbox']
 transects = {transect: defs.transects[transect] for transect in transects_wanted}
 
 coords = func.reformat_coords(transects[strait])
+rho = 1026
 
 
 # %% Import model datasets (native grid)
@@ -43,16 +44,11 @@ thkcello_dir = (f"{basedir}01_mod_noyear_vars/00_gn/")
 save_dir = f"{basedir}horizontal_fluxes/"
 
 #%% read file_t, file_v, file_u, file_z    
-filenames = f"variable_Omon_{model}_{settings['member']}_{settings['Ogrid']}_{years}.nc"
 
-file_t = xr.open_dataset(data_dir + filenames.replace("variable", "thetao"))
-file_v = xr.open_dataset(data_dir + filenames.replace("variable", "vmo"))
-file_u = xr.open_dataset(data_dir + filenames.replace("variable", "umo"))
-#file_c = xr.open_dataset(data_dir + filenames.replace("variable", "dissic"))
 
 #%%
 
-def transports(
+def calc_transports(
         strait, 
         coords,
         file_t,
@@ -64,15 +60,14 @@ def transports(
         product = 'water',
         plot_grid = False,
         arrows = False,
-        save_dir = None):
+        save_dir = None,
+        scale = ''):
 
     file_v = preprocess(file_v)
-    file_u = preprocess(file_u)
+    file_u = preprocess(file_u).drop_duplicates('time')
     file_t = preprocess(file_t)
     
-    if product == 'carbon':
-        file_c = func.preprocess_or_open_data(file_c)
-
+    
     # Determine the Arakawa grid type from the datasets - surface and one timestep
     vi = file_v.isel(lev=0, time=0).load()
     ui = file_u.isel(lev=0, time=0).load()
@@ -101,57 +96,50 @@ def transports(
                                     indices, model, strait)
 
     # select the transports trough the indices
-    transports = {"u_mass_transport": {}, "v_mass_transport": {}}
+    transports = {"u_transport": {}, "v_transport": {}}
        
     u_sub.load()
     v_sub.load()
 
+    if product == 'carbon':
+        file_c = preprocess(file_c).drop_duplicates('time')
+        c_sub = file_c.sel(x=slice(*x_range), y=slice(*y_range), time=slice(*time_range))
+
     # For arakawa A, the selection of ux, uy, vx, vy is the same as for Arakawa B,
     # But the gridpoints are already in the correct locations, so no rolling of the
     # datasets is involved
-    if Arakawa_grid in ["Arakawa-A", "Arakawa-C"]:
-        for i, row in indices.iterrows():
-            # select u_velocity from ux and uy and v_velocity from vx and vy
-            # used subsets because select on the entire dataset is slow
-            transports["u_mass_transport"][i] = u_sub.umo.sel(x=row.ux, y=row.uy) * row.dir_u
-            transports["v_mass_transport"][i] = v_sub.vmo.sel(x=row.vx, y=row.vy) * row.dir_v
-
     if Arakawa_grid == "Arakawa-B":
         # subset with xrange +-2 and yrange +-2, because rolling is quite slow
-        u_sub_rolled_y = u_sub.rolling(y=2, min_periods=1).mean()
-        v_sub_rolled_x = v_sub.rolling(x=2, min_periods=1).mean()
-
-        for i, row in indices.iterrows():
-            # select u_velocity from ux and uy and v_velocity from vx and vy
-            transports["u_mass_transport"][i] = (
-                u_sub_rolled_y.umo.sel(x=row.ux, y=row.uy) * row.dir_u
-                )
-            transports["v_mass_transport"][i] = (
-                v_sub_rolled_x.vmo.sel(x=row.vx, y=row.vy) * row.dir_v
-                )
+        u_sub = u_sub.rolling(y=2, min_periods=1).mean()
+        v_sub = v_sub.rolling(x=2, min_periods=1).mean()
+    
+    for i, row in indices.iterrows():
+        # select u_velocity from ux and uy and v_velocity from vx and vy
+        # used subsets because select on the entire dataset is slow
+        if product == 'water':
+            transports["u_transport"][i] = u_sub.umo.sel(x=row.ux, y=row.uy) * row.dir_u
+            transports["v_transport"][i] = v_sub.vmo.sel(x=row.vx, y=row.vy) * row.dir_v
+            units_transport = 'kg s-1'
+        
+        if product == "carbon":
+            carbon_select = c_sub.dissic.sel(x=row.Tx, y=row.Ty)
+            transports['u_transport'][i] = (u_sub.umo.sel(x=row.ux, y=row.uy) / rho) * carbon_select * row.dir_u
+            transports['v_transport'][i] = (v_sub.vmo.sel(x=row.vx, y=row.vy) / rho) * carbon_select * row.dir_v
+            units_transport = 'mol s-1'
 
         # set the tracer x and y coordinates
-    transports["u_mass_transport"][i]["x"] = row.Tx
-    transports["u_mass_transport"][i]["y"] = row.Ty
-    transports["v_mass_transport"][i]["x"] = row.Tx
-    transports["v_mass_transport"][i]["y"] = row.Ty
-
-    if product == "carbon":
-        transports["u_flux"][i] = transports["u_flux"][i] * file_c.dissic.sel(
-            x=row.Tx, y=row.Ty
-            )
-        transports["v_flux"][i] = transports["u_flux"][i] * file_c.dissic.sel(
-            x=row.Tx, y=row.Ty
-            )
+        transports["u_transport"][i]["x"] = row.Tx
+        transports["u_transport"][i]["y"] = row.Ty
+        transports["v_transport"][i]["x"] = row.Tx
+        transports["v_transport"][i]["y"] = row.Ty
 
     # make the datasets for u transport and v transport along the transect
     u_transports = xr.concat(
-        transports["u_mass_transport"].values(), dim="cell_selection").assign_coords(
+        transports["u_transport"].values(), dim="cell_selection").assign_coords(
             {"cell_selection": range(len(indices))})
     v_transports = xr.concat(
-        transports["v_mass_transport"].values(), dim="cell_selection").assign_coords({
-            "cell_selection": range(len(indices)),
-            })
+        transports["v_transport"].values(), dim="cell_selection").assign_coords(
+            {"cell_selection": range(len(indices))})
     
     # Plotting the gridcels selected
     if arrows:
@@ -160,7 +148,7 @@ def transports(
                                     indices, model, strait, 
                                     u_transports, v_transports,
                                     arrows = arrows,
-                                    scale = 1e8)
+                                    scale = scale)
 
     # create the total transport dataset
     transport = v_transports.fillna(0) + u_transports.fillna(0)
@@ -170,7 +158,7 @@ def transports(
         transport.assign_coords(u_transports.coords)
         .where(transport != 0)
         .assign_attrs(
-            standard_name="horizontal_flux", long_name="Horizontal flux", units="kg s-1"
+            standard_name="horizontal_flux", long_name="Horizontal flux", units= units_transport
             )
         )
     if save_dir:
@@ -180,8 +168,18 @@ def transports(
     return transport
 
 # %% running the function
+#for model in modellist[:3]:
+for model in modellist[4:]:
+    settings = defs.settings_per_model[model]
+    
+    filenames = f"variable_Omon_{model}_{settings['member']}_{settings['Ogrid']}_{years}.nc"
 
-transport = transports(
+    file_t = xr.open_dataset(data_dir + filenames.replace("variable", "thetao"))
+    file_v = xr.open_dataset(data_dir + filenames.replace("variable", "vmo"))
+    file_u = xr.open_dataset(data_dir + filenames.replace("variable", "umo"))
+    file_c = xr.open_dataset(data_dir + filenames.replace("variable", "dissic"))
+    
+    transport = calc_transports(
         strait, 
         coords,
         file_t,
@@ -189,10 +187,12 @@ transport = transports(
         file_u,
         years,
         preprocess,
-        product = 'water',
+        file_c = file_c,
+        product = 'carbon',
         plot_grid = True,
         arrows = True,
-        save_dir = save_dir)
+        save_dir = save_dir,
+        scale = 1e5) # atlantic: 1e8, Skagerrak: 1e6, EC 1e8 carbon atlantic: 3e5
 
 #%% plitting the cells over depth
 
