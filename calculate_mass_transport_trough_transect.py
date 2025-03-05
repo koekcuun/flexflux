@@ -6,6 +6,7 @@
 import matplotlib.pyplot as plt
 import xarray as xr
 import sys
+from tqdm import tqdm
 
 sys.path.append('/Users/cuunkoek/Github/budget_calculations/')
 sys.path.append('/Users/cuunkoek/Github/manual_fluxes/')
@@ -22,16 +23,17 @@ modellist = defs.modellist
 model = modellist[2]
 
 
-strait = "English_Channel"
 product = "water"
-#years = "199101-202012"
-years = '207101-210012'
+years = "199101-202012"
+#years = '207101-210012'
 yrs_strip = f"{years[0:4]}-{years[-6:-2]}"
 
 # if you want to loop trough multiple transects
-transects_wanted = ['Skagerrak_left', 'English_Channel', 'Atlantic', 'oceanbox']
+transects_wanted = ['Skagerrak_left', 'English_Channel', 'Atlantic']#, 'oceanbox', 'northsea']
 transects = {transect: defs.transects[transect] for transect in transects_wanted}
 
+
+strait = "Atlantic"
 coords = func.reformat_coords(transects[strait])
 rho = 1026
 
@@ -39,14 +41,10 @@ rho = 1026
 # %% Import model datasets (native grid)
 basedir = "/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/"
 
-data_dir = (f"{basedir}/02_mod_{yrs_strip}/00_gn_{years}/")
-thkcello_dir = (f"{basedir}01_mod_noyear_vars/00_gn/")
+thkcello_dir = (f"{basedir}00_gn/00_noyear/")
 save_dir = f"{basedir}horizontal_fluxes/"
 
-#%% read file_t, file_v, file_u, file_z    
-
-
-#%%
+#%% define the function
 
 def calc_transports(
         strait, 
@@ -56,7 +54,8 @@ def calc_transports(
         file_u,
         years, 
         preprocess,
-        file_c = '',
+        file_tracer = '',
+        tracer_var = '',
         product = 'water',
         plot_grid = False,
         arrows = False,
@@ -101,9 +100,9 @@ def calc_transports(
     u_sub.load()
     v_sub.load()
 
-    if product == 'carbon':
-        file_c = preprocess(file_c).drop_duplicates('time')
-        c_sub = file_c.sel(x=slice(*x_range), y=slice(*y_range), time=slice(*time_range))
+    if product == 'tracer':
+        file_tracer = preprocess(file_tracer).drop_duplicates('time')
+        tracer_sub = file_tracer.sel(x=slice(*x_range), y=slice(*y_range), time=slice(*time_range))
 
     # For arakawa A, the selection of ux, uy, vx, vy is the same as for Arakawa B,
     # But the gridpoints are already in the correct locations, so no rolling of the
@@ -121,10 +120,10 @@ def calc_transports(
             transports["v_transport"][i] = v_sub.vmo.sel(x=row.vx, y=row.vy) * row.dir_v
             units_transport = 'kg s-1'
         
-        if product == "carbon":
-            carbon_select = c_sub.dissic.sel(x=row.Tx, y=row.Ty)
-            transports['u_transport'][i] = (u_sub.umo.sel(x=row.ux, y=row.uy) / rho) * carbon_select * row.dir_u
-            transports['v_transport'][i] = (v_sub.vmo.sel(x=row.vx, y=row.vy) / rho) * carbon_select * row.dir_v
+        if product == "tracer":
+            tracer_select = tracer_sub[tracer_var].sel(x=row.Tx, y=row.Ty)
+            transports['u_transport'][i] = (u_sub.umo.sel(x=row.ux, y=row.uy) / rho) * tracer_select * row.dir_u
+            transports['v_transport'][i] = (v_sub.vmo.sel(x=row.vx, y=row.vy) / rho) * tracer_select * row.dir_v
             units_transport = 'mol s-1'
 
         # set the tracer x and y coordinates
@@ -162,14 +161,92 @@ def calc_transports(
             )
         )
     if save_dir:
-        savename = f"{save_dir}{strait}_{product}_fluxes_{model}_{years}.nc"
+        savename = f"{save_dir}{tracer_var}_transport_{strait}_{model}_{years}.nc"
         transport.to_dataset(name="transport").to_netcdf(savename)
+        indices.to_csv(f"{save_dir}{strait}_indices_{model}.csv")
         
-    return transport
+    return indices, transport
 
 # %% running the function
-#for model in modellist[:3]:
-for model in modellist[4:]:
+
+product = 'tracer'
+tracer_var = 'dissic'
+years = '199101-202012'
+#years = '207101-210012'
+#years = '185001-210012'
+yrs_strip = f"{years[0:4]}-{years[-6:-2]}"
+strait = 'Atlantic'
+
+model = modellist[4]
+
+basedir = "/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/"
+data_dir = (f"{basedir}/00_gn/{years}/")
+save_dir = f"{basedir}horizontal_fluxes/"
+
+settings = defs.settings_per_model[model]
+    
+filenames = f"variable_Omon_{model}_{settings['member']}_{settings['Ogrid']}_{years}.nc"
+file_t = xr.open_dataset(data_dir + filenames.replace("variable", "thetao"))
+file_v = xr.open_dataset(data_dir + filenames.replace("variable", "vmo"))
+file_u = xr.open_dataset(data_dir + filenames.replace("variable", "umo"))
+
+if product == 'water':
+    tracer_var = 'water'
+    file_tracer = ''
+else:
+    tracer_var = tracer_var
+    file_tracer = xr.open_dataset(data_dir + filenames.replace("variable", tracer_var))
+
+coords = func.reformat_coords(transects[strait])
+        
+indices, transport = calc_transports(
+    strait, 
+    coords,
+    file_t,
+    file_v,
+    file_u,
+    years,
+    preprocess,
+    file_tracer = file_tracer,
+    tracer_var = tracer_var,
+    product = product,
+    plot_grid = False,
+    arrows = True,
+    save_dir = save_dir,
+    scale = 1e6)
+
+#%% in a loop
+
+straitscale = {
+    'water': {'Atlantic': 1e8,
+              'Skagerrak_left': 1e7,
+              'English_Channel': 1e8, # completely invisibla for ACCESS
+              'oceanbox': 1e8,
+              'northsea': 1e8,
+              },
+    'tracer': {'Atlantic': 3e5,
+               'Skagerrak_left': 2e4,
+               'English_Channel': 5e5,
+               'oceanbox': 1e5,
+               'northsea':3e5
+               }
+    }
+
+product = 'tracer'
+tracer_var = 'dissic'
+#years = '185001-210012'
+#years = '199101-202012'
+years = '207101-210012'
+
+yrs_strip = f"{years[0:4]}-{years[-6:-2]}"
+transects_wanted = ['Atlantic', 'Skagerrak_left', 'English_Channel']#, 'oceanbox', 'northsea']
+
+basedir = "/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/"
+data_dir = (f"{basedir}/00_gn/{years}/")
+save_dir = f"{basedir}horizontal_fluxes/"
+
+for i, model in enumerate(tqdm(modellist[2:3])):
+    print(model)
     settings = defs.settings_per_model[model]
     
     filenames = f"variable_Omon_{model}_{settings['member']}_{settings['Ogrid']}_{years}.nc"
@@ -177,22 +254,69 @@ for model in modellist[4:]:
     file_t = xr.open_dataset(data_dir + filenames.replace("variable", "thetao"))
     file_v = xr.open_dataset(data_dir + filenames.replace("variable", "vmo"))
     file_u = xr.open_dataset(data_dir + filenames.replace("variable", "umo"))
-    file_c = xr.open_dataset(data_dir + filenames.replace("variable", "dissic"))
     
-    transport = calc_transports(
-        strait, 
-        coords,
-        file_t,
-        file_v,
-        file_u,
-        years,
-        preprocess,
-        file_c = file_c,
-        product = 'carbon',
-        plot_grid = True,
-        arrows = True,
-        save_dir = save_dir,
-        scale = 1e5) # atlantic: 1e8, Skagerrak: 1e6, EC 1e8 carbon atlantic: 3e5
+    if product == 'water':
+        tracer_var = 'water'
+        file_tracer = ''
+    else:
+        tracer_var = tracer_var
+        file_tracer = xr.open_dataset(data_dir + filenames.replace("variable", tracer_var))
+
+    for strait in tqdm(transects_wanted):
+        print(strait)
+        transects = {transect: defs.transects[transect] for transect in transects_wanted}
+        coords = func.reformat_coords(transects[strait])
+    
+        indices, transport = calc_transports(
+            strait, 
+            coords,
+            file_t,
+            file_v,
+            file_u,
+            years,
+            preprocess,
+            file_tracer = file_tracer,
+            tracer_var = tracer_var,
+            product = product,
+            plot_grid = False,
+            arrows = True,
+            save_dir = save_dir,
+            scale = straitscale[product][strait])
+
+#%%        
+        fig, ax = plt.subplots(dpi=300)
+        
+        # plot over depth
+        fig = transport.mean(dim="time").plot(
+            ax=ax,add_colorbar=False, zorder=2, x="cell_selection", 
+        )
+
+        plt.gca().set_facecolor("dimgray")
+        max_lev = transport.where(transport.notnull(), drop = True).lev.max()
+        max_lev -= max_lev % -100
+        #max_lev = 400
+        ax.set_ylim(max_lev, 0)
+
+        cbar = plt.colorbar(fig)
+        cbar.set_label("transport [kg s-1]")
+        plt.suptitle(f"Horizontal fluxes over the {strait} - {model}")
+        ax.grid(zorder=-1)
+        
+        # plot timeseries
+        fig, ax = plt.subplots()
+
+        if product == "water":
+            (transport.sum(dim=["cell_selection", "lev"]) / 1e9).plot(label=strait)
+            plt.ylabel("transport [Sv]")
+
+        elif product == "carbon":
+            transport.sum(dim=["cell_selection", "lev"]).plot(label=strait)
+            plt.ylabel("transport mol s-1")
+
+
+        plt.title(f"Horizontal fluxes over the {strait} - {model}")
+
+        plt.legend()
 
 #%% plitting the cells over depth
 
