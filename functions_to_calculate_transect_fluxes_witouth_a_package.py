@@ -547,8 +547,11 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, res=0.1):
 
     # drop the first index
     indices = indices.drop(indices.head(1).index).reset_index(drop=True)
+    
+    indices_dict = {col: indices[col].to_numpy() for col in indices.columns}
+    
 
-    return indices
+    return indices, indices_dict
 
 
 def get_uv_indices_Arakawa_A(indices, i, Tx1, Ty1, lat1, lon1, Tdataset):
