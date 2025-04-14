@@ -73,6 +73,8 @@ def calc_transports(
 
     # select the transports trough the indices
     transports = {"u_transport": {}, "v_transport": {}}
+    if product == 'tracer':
+        transports.update({'tracer_conc': {}})
                
     # For arakawa A, the selection of ux, uy, vx, vy is the same as for Arakawa B,
     # But the gridpoints are already in the correct locations, so no rolling of the
@@ -96,6 +98,8 @@ def calc_transports(
         v_sub_tracer = v_sub.vmo / rho * tracer_sub[tracer_var] # from mass transport to volume transport
         flipped_u_sub_tracer = u_sub_tracer * -1
         flipped_v_sub_tracer = v_sub_tracer * -1
+        
+        tracer = tracer_sub[tracer_var]
     
     else:
         flipped_u_sub = u_sub * -1
@@ -151,6 +155,10 @@ def calc_transports(
             
             transports['u_transport'][i] = u_trans
             transports['v_transport'][i] = v_trans
+            
+            transports['tracer_conc'][i] = tracer.sel(x = row.Tx, y = row.Ty)
+            
+            
             units_transport = 'mol s-1'
 
         # set the tracer x and y coordinates
@@ -171,6 +179,13 @@ def calc_transports(
     v_transports = xr.concat(
         transports["v_transport"].values(), dim="cell_selection").assign_coords(
             {"cell_selection": range(len(indices))})
+    
+    if product == "tracer":
+        concentrations = xr.concat(
+            transports["tracer_conc"].values(), dim="cell_selection").assign_coords(
+                {"cell_selection": range(len(indices))})
+        if save_dir:
+            concentrations.to_dataset(name = tracer_var).to_netcdf(f"{save_dir}{tracer_var}_concentrations_{strait}_{model}_{years}.nc")
     
     # Plotting the gridcels selected
     if arrows:

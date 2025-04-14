@@ -107,12 +107,12 @@ modellist = [
     # "UKESM1-0-LL",   
 ]
 
-product = 'tracer'
+product = 'water'
 tracer_var = 'dissic'
 
 for years in [
-        '185001-210012', 
-        #'199101-202012', 
+        #'185001-210012', 
+        '199101-202012', 
         #'207101-210012'
         ]:
 #years = '185001-210012'
@@ -123,9 +123,9 @@ for years in [
     transects_wanted = [
         'Atlantic', 
         'Skagerrak', 
-        #'English_Channel', 
-        'oceanbox', 
-        'northsea'
+        'English_Channel', 
+        #'oceanbox', 
+        #'northsea'
         ]
 
     basedir = "/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/"
@@ -162,7 +162,7 @@ for years in [
                 file_t,
                 file_v,
                 file_u,
-                years = '189001-203012',
+                years = years,
                 preprocess = preprocess,
                 file_tracer = file_tracer,
                 tracer_var = tracer_var,
