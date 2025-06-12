@@ -1,232 +1,11 @@
-
-import warnings
+#%%
 
 import numpy as np
 import pandas as pd
-import xarray as xr
+import warnings
+from coords import distance
 
-import preprocessing as sf_prepro
-
-# %% preprocess the datasets
-
-
-def preprocess_or_open_data(file):
-    """
-    Check if the input data is a string or a file, and handle accordingly.
-    Preprocess the file using preprocessing.py
-
-    """
-
-    if isinstance(file, str):
-        ds = xr.open_mfdataset(file, preprocess=sf_prepro._preprocess)
-    elif isinstance(file, xr.Dataset):
-        ds = sf_prepro._preprocess(file)
-    else:
-        raise TypeError(
-            "Please provide either a string (file path) or an xarray Dataset."
-        )
-
-    return ds
-
-
-def reformat_coords(user_coords):
-    """Convert coordinates from user-provided format to the format needed by functions
-    here internally.
-
-    Parameters
-    ----------
-    user_coords : list
-        Coordinates of waypoints along the transect as
-            [[lat0, lon0], [lat1, lon1], [lat2, lon2] ...]
-
-    Returns
-    -------
-    list
-        Coordinates as required by internal functions:
-            [[lat0, lon0, lat1, lon1], [lat1, lon1, lat2, lon2], ...]
-    """
-    coords = []
-    for i in range(len(user_coords) - 1):
-        coords.append([*user_coords[i], *user_coords[i + 1]])
-    return coords
-
-
-def reformat_years(user_years):
-    """Convert coordinates from user-provided format to the format needed by functions
-    here internally.
-
-    Parameters
-    ----------
-    user_coords : list
-        Coordinates of waypoints along the transect as
-            [[lat0, lon0], [lat1, lon1], [lat2, lon2] ...]
-
-    Returns
-    -------
-    list
-        Coordinates as required by internal functions:
-            [[lat0, lon0, lat1, lon1], [lat1, lon1, lat2, lon2], ...]
-    """
-    years = []
-
-    user_years_split = user_years.split("-")
-    for i in range(len(user_years_split)):
-        years.append(user_years_split[i][:4] + "-" + user_years_split[i][4:])
-    return years
-
-
-def calc_dz(z, t):
-
-    deptho = z["deptho"]
-    lev_bnds = t["lev_bounds"]
-    lev = t["lev"]
-
-    thkcello = lev_bnds.isel(bnds=1) - lev_bnds.isel(bnds=0)
-    thkcello.rename("thkcello")
-
-    thkcello = thkcello.where(lev_bnds.isel(bnds=1) <= deptho)
-
-    output_ds = xr.Dataset(
-        {"thkcello": thkcello, "lev": lev, "x": t["x"], "y": t["y"], "deptho": deptho}
-    )
-
-    return output_ds
-
-
-def check_Arakawa(ui, vi, ti, model):
-    # check how the u and the v data are staggered compared to the tracer data
-
-    u = ui.load()
-    v = vi.load()
-    t = ti.load()
-
-    # get the index that is the middle of y
-    mid_t_y_idx = int(len(t.y) / 2)
-    x_idx = 0
-    
-    mid_t_lat = t.lat.sel(y = mid_t_y_idx, x = x_idx)
-    mid_t_lon = t.lon.sel(y = mid_t_y_idx, x = x_idx)
-
-    mid_u_lat = u.lat.sel(y = mid_t_y_idx, x = x_idx)
-    mid_u_lon = u.lon.sel(y = mid_t_y_idx, x = x_idx)
-    mid_v_lat = v.lat.sel(y = mid_t_y_idx, x = x_idx)
-    mid_v_lon = v.lon.sel(y = mid_t_y_idx, x = x_idx)
-
-
-    # MPI is on an Arakawa C grid
-    if model in ["MPI-ESM1-2-LR", "MPI-ESM1-2-HR"]:
-        grid = "Arakawa-C"
-
-    # u and v on the same lats and lons as tracer: Arakawa A
-    elif (
-        np.isclose(mid_u_lat, mid_v_lat)
-        and np.isclose(mid_u_lon, mid_v_lon)
-        and np.isclose(mid_u_lat, mid_t_lat)
-        and np.isclose(mid_u_lon, mid_t_lon)
-    ):
-        grid = "Arakawa-A"
-
-    # u and v on the same lats and lons, but not on the same lats and lons
-    # as the trancer: Arakawa B
-    elif (
-        np.isclose(mid_u_lat, mid_v_lat)
-        and np.isclose(mid_u_lon, mid_v_lon)
-        and ~np.isclose(mid_u_lat, mid_t_lat)
-        and ~np.isclose(mid_u_lon, mid_t_lon)
-    ):
-        grid = "Arakawa-B"
-
-    # u on the same lats but not the same lons as tracer,
-    # v on the same lons but not the same lats as tracer: Arakawa C
-    elif (
-        np.isclose(mid_u_lat, mid_t_lat)
-        and ~np.isclose(mid_v_lat, mid_t_lat)
-        and np.isclose(mid_v_lon, mid_t_lon)
-        and ~np.isclose(mid_u_lon, mid_t_lon)
-    ):
-        grid = "Arakawa-C"
-
-    # I don't exactly know how Arakawa E works.
-    elif (
-        np.isclose(mid_u_lat, mid_t_lat)
-        and np.isclose(mid_u_lat, mid_v_lat)
-        and ~np.isclose(mid_u_lon, mid_t_lon)
-        and ~np.isclose(mid_u_lon, mid_v_lon)
-    ):
-        grid = "Arakawa-E"
-
-    else:
-        raise ValueError("Grid not recognized; please check manually.")
-
-    return grid
-
-
-def generate_latlons(coords_section, res):
-    """Generate latitude and longitude indices for a transect between two geographical
-    points.
-    """
-    lon_diff = np.abs(coords_section[1] - coords_section[3])
-    lat_diff = np.abs(coords_section[0] - coords_section[2])
-    if lon_diff >= lat_diff:
-        # transect primarily along the longitude axis
-        # generate a range of longitudes with a step size of the resolution, match the
-        # latitudes
-        lon = np.linspace(coords_section[1], coords_section[3], int(lon_diff / res) + 1)
-        lat = np.linspace(coords_section[0], coords_section[2], len(lon))
-    else:
-        # transect primarily along the latitude axis
-        # generate a range of latitudes with a step size of the resolution, match the
-        # longitudes
-        lat = np.linspace(coords_section[0], coords_section[2], int(lat_diff / res) + 1)
-        lon = np.linspace(coords_section[1], coords_section[3], len(lat))
-    return lat, lon
-
-
-def def_latlons(strait, coords, res=0.1):
-    """Run generate_indices() on latlon coordinates, either from a predefined strait
-    or from coordinates provided by the user.
-    """
-    # use a resolution of 0.1 always to not miss any cells
-    lat_list = []
-    lon_list = []
-    for coords_section in coords:
-        lats_temp, lons_temp = generate_latlons(coords_section, res)
-        lat_list.append(lats_temp)
-        lon_list.append(lons_temp)
-    lat = np.concatenate(lat_list)
-    lon = np.concatenate(lon_list)
-    return lat, lon
-
-
-def distance(lat1, lon1, lat2, lon2):
-    """
-    Distance calculation as used in
-    great_circle_calculator.great_circle_calculator.distance_between_points
-
-    Parameters
-    ----------
-    lat1, lon1 : float
-        reference lat and lon
-    lat2. lon2 : float / array
-        lat(s) and lon(s) to which the distance should be calculated
-
-    Returns
-    -------
-    dist : float / array
-        distance in kilometers
-
-    """
-    R = 6371
-    lat1r = np.radians(lat1)
-    lon1r = np.radians(lon1)
-    lat2r = np.radians(lat2)
-    lon2r = np.radians(lon2)
-    d_lat, d_lon = lat2r - lat1r, lon2r - lon1r
-    a = np.sin(d_lat / 2) ** 2 + np.cos(lat1r) * np.cos(lat2r) * np.sin(d_lon / 2) ** 2
-    c = 2 * np.arctan2(np.sqrt(a), np.sqrt(1 - a))
-    dist = R * c
-    return dist
-
+#%%
 
 def select_first_last_point(lat_start, lon_start, dataset):
     """
@@ -329,7 +108,7 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, res=0.1):
     """
 
     # get the resolution and the latitudes and longitudes
-    lat, lon = def_latlons(strait, coords, res=res)
+    lat, lon = coords.def_latlons(strait, coords, res=res)
 
     # create a new empty dataset to store the indices in
     indices = pd.DataFrame(columns=["Tx", "Ty"], index=range(len(lon)))
@@ -441,7 +220,7 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, res=0.1):
                 # transect is over y-axis | so use x-velocity -> (uo)
                 u_v = "u"
                 dist_x = 0
-                dist_y = distance(lat1, lon1, lat2, lon2)
+                dist_y = coords.distance(lat1, lon1, lat2, lon2)
                 # ^ for the first cell, we don't have a previous cell, so we assume
                 #   distance to the next cell centre corresponds to the edge length
                 if Ty2 > Ty1:
@@ -483,7 +262,7 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, res=0.1):
                 # transect is over y-axis | so use x-velocity -> (uo)
                 u_v = "u"
                 dist_x = 0
-                dist_y = distance(lat0, lon0, lat1, lon1)
+                dist_y = coords.distance(lat0, lon0, lat1, lon1)
                 if Ty1 > Ty0:
                     # increase in y, so transect direction is upwards, so to get uo
                     # to the right of the transect: uo
@@ -498,7 +277,7 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, res=0.1):
             elif Ty1 == Ty0:
                 # transect is over x-axis - so use y-velocity ^ (vo)
                 u_v = "v"
-                dist_x = distance(lat0, lon0, lat1, lon1)
+                dist_x = coords.distance(lat0, lon0, lat1, lon1)
                 dist_y = 0
                 if Tx1 > Tx0:
                     # increase in x, so transect is towards the right, vo is directed

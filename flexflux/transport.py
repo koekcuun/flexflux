@@ -1,12 +1,8 @@
 # %%
 import xarray as xr
-import sys
-import numpy as np
 import time
-from tqdm import tqdm
 
-sys.path.append('/Users/cuunkoek/Github/budget_calculations/')
-sys.path.append('/Users/cuunkoek/Github/manual_fluxes/')
+import determine_arakawa as arakawa
 
 import functions_to_calculate_transect_fluxes_witouth_a_package as func
 import plotting_functions as plotting
@@ -20,7 +16,7 @@ EC: defined from south to north: positive is into the North Sea
 SK: defined from north to south: positive is into the North Sea
 '''
 
-def calc_transports(
+def calc_transport(
         model,
         strait, 
         coords,
@@ -49,7 +45,7 @@ def calc_transports(
     ui = file_u.isel(lev=0, time=0).load()
     ti = file_t.isel(lev=0, time=0).load()
 
-    Arakawa_grid = func.check_Arakawa(ui, vi, ti, model)
+    Arakawa_grid = arakawa.check_Arakawa(ui, vi, ti, model)
 
     # Calculate the indices from the datasets - surface and one timestep
     indices, indices_dict = func.get_uv_indices(ti, strait, coords, Arakawa_grid)

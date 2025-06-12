@@ -1,7 +1,72 @@
-import xarray as xa
+import xarray as xr
 import numpy as np
 
 from xmip.preprocessing import rename_cmip6,promote_empty_dims, broadcast_lonlat, correct_coordinates
+
+
+def preprocess_or_open_data(file):
+    """
+    Check if the input data is a string or a file, and handle accordingly.
+    Preprocess the file using preprocessing.py
+
+    """
+
+    if isinstance(file, str):
+        ds = xr.open_mfdataset(file, preprocess=_preprocess)
+    elif isinstance(file, xr.Dataset):
+        ds = _preprocess(file)
+    else:
+        raise TypeError(
+            "Please provide either a string (file path) or an xarray Dataset."
+        )
+
+    return ds
+
+
+def reformat_coords(user_coords):
+    """Convert coordinates from user-provided format to the format needed by functions
+    here internally.
+
+    Parameters
+    ----------
+    user_coords : list
+        Coordinates of waypoints along the transect as
+            [[lat0, lon0], [lat1, lon1], [lat2, lon2] ...]
+
+    Returns
+    -------
+    list
+        Coordinates as required by internal functions:
+            [[lat0, lon0, lat1, lon1], [lat1, lon1, lat2, lon2], ...]
+    """
+    coords = []
+    for i in range(len(user_coords) - 1):
+        coords.append([*user_coords[i], *user_coords[i + 1]])
+    return coords
+
+
+def reformat_years(user_years):
+    """Convert coordinates from user-provided format to the format needed by functions
+    here internally.
+
+    Parameters
+    ----------
+    user_coords : list
+        Coordinates of waypoints along the transect as
+            [[lat0, lon0], [lat1, lon1], [lat2, lon2] ...]
+
+    Returns
+    -------
+    list
+        Coordinates as required by internal functions:
+            [[lat0, lon0, lat1, lon1], [lat1, lon1, lat2, lon2], ...]
+    """
+    years = []
+
+    user_years_split = user_years.split("-")
+    for i in range(len(user_years_split)):
+        years.append(user_years_split[i][:4] + "-" + user_years_split[i][4:])
+    return years
 
 #%%
 def renaming_dict_exp():
@@ -50,7 +115,7 @@ def renaming_dict_exp():
 def corr_lev(ds):
     # if necessary, convert lev from centimeters to meters
     if ds.lev.units in["centimeters", "cm"]:
-        with xa.set_options(keep_attrs=True): 
+        with xr.set_options(keep_attrs=True): 
             ds["lev"] = ds.lev / 100
             ds["lev"].attrs['units'] = "m"
     return ds
