@@ -94,26 +94,30 @@ print(f'Time taken for the full function: {elapsed:.6f} seconds')
 #%% in a loop
 
 modellist = [
-    "ACCESS-ESM1-5",  # Arakawa B
-    "CanESM5",  # Arakawa C
-    "CanESM5-CANOE",# ERROR HERE
-    "CMCC-ESM2",  # Arakawa C
-    "CNRM-ESM2-1",
-    "IPSL-CM6A-LR",  # Arakawa C
+    #"ACCESS-ESM1-5",  # Arakawa B
+    #"CanESM5",  # Arakawa C
+    #"CanESM5-CANOE",# ERROR HERE
+    #"CMCC-ESM2",  # Arakawa C
+    #"CNRM-ESM2-1",
+    #"IPSL-CM6A-LR",  # Arakawa C
     #"MPI-ESM1-2-HR",
-    "MPI-ESM1-2-LR",
+    #"MPI-ESM1-2-LR",
     "NorESM2-LM",  # Arakawa C
     # "NorESM2-MM",  # Arakawa C
     # "UKESM1-0-LL",   
 ]
 
-product = 'water'
+product = 'tracer'
+#product = 'water'
 tracer_var = 'dissic'
 
+years_real = '189001-203012'
+
 for years in [
-        #'185001-210012', 
-        '199101-202012', 
+        '185001-210012', 
+        #'199101-202012', 
         #'207101-210012'
+        
         ]:
 #years = '185001-210012'
 ##years = '199101-202012'
@@ -162,7 +166,7 @@ for years in [
                 file_t,
                 file_v,
                 file_u,
-                years = years,
+                years = years_real,
                 preprocess = preprocess,
                 file_tracer = file_tracer,
                 tracer_var = tracer_var,
