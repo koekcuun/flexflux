@@ -1,22 +1,17 @@
 
+#%%
 import matplotlib.pyplot as plt
 import xarray as xr
 import sys
 from tqdm import tqdm
 import time
 
-sys.path.append('/Users/cuunkoek/Github/budget_calculations/')
-sys.path.append('/Users/cuunkoek/Github/manual_fluxes/')
-
 import definitions as defs
-import functions_to_calculate_transect_fluxes_witouth_a_package as func
-from calculate_mass_transport_trough_transect import calc_transports
+import flexflux.transport as transport
+import flexflux.preprocess as prepro
+import flexflux.coordinates as func
 
-
-# %%
-
-preprocess = func.preprocess_or_open_data
-
+preprocess = prepro.preprocess_or_open_data
 
 #%%
 # if you want to loop trough multiple transects
@@ -25,13 +20,13 @@ transects = {transect: defs.transects[transect] for transect in transects_wanted
 
 # %% running the function
 
-product = 'tracer'
+product = 'water'
 tracer_var = 'dissic'
-years = '199101-202012'
+years = '200501-200512'
 #years = '207101-210012'
 #years = '185001-210012'
 yrs_strip = f"{years[0:4]}-{years[-6:-2]}"
-strait = 'Skagerrak'
+strait = 'Atlantic'
 
 #model = "ACCESS-ESM1-5"  # Arakawa B
 model = "CanESM5" # Arakawa C
@@ -46,13 +41,12 @@ model = "CanESM5" # Arakawa C
     # # "UKESM1-0-LL",
     
 
-basedir = "/Users/cuunkoek/Documents/PhD/02_Data/00_processed_data/"
-data_dir = (f"{basedir}/00_gn/{years}/")
-save_dir = f"{basedir}horizontal_fluxes/"
+data_dir = "test-data/"
+save_dir = "test-output/"
 
 settings = defs.settings_per_model[model]
     
-filenames = f"variable_Omon_{model}_{settings['member']}_{settings['Ogrid']}_{years}.nc"
+filenames = f"variable_Omon_{model}_{settings['member']}_{settings['Ogrid']}_{years}_selection.nc"
 file_t = xr.open_dataset(data_dir + filenames.replace("variable", "thetao"))
 file_v = xr.open_dataset(data_dir + filenames.replace("variable", "vmo"))
 file_u = xr.open_dataset(data_dir + filenames.replace("variable", "umo"))
@@ -64,12 +58,12 @@ else:
     tracer_var = tracer_var
     file_tracer = xr.open_dataset(data_dir + filenames.replace("variable", tracer_var))
 
-coords = func.reformat_coords(transects[strait])
+coords = prepro.reformat_coords(transects[strait])
    
 #%%
 
 start = time.perf_counter()
-indices, transport = calc_transports(
+indices, transport = transport.calc_transport(
     model,
     strait, 
     coords,
@@ -81,6 +75,7 @@ indices, transport = calc_transports(
     file_tracer = file_tracer,
     tracer_var = tracer_var,
     product = product,
+    arakawa_grid = 'Arakawa-C',
     plot_grid = False,
     arrows = True,
     save_dir = save_dir)

@@ -2,10 +2,9 @@
 import xarray as xr
 import time
 
-import determine_arakawa as arakawa
-
-import functions_to_calculate_transect_fluxes_witouth_a_package as func
-import plotting_functions as plotting
+from flexflux import determine_arakawa as arakawa
+from flexflux import get_indices as ind
+from flexflux import preprocess as prepro
 
 #%% define the function
 
@@ -25,6 +24,7 @@ def calc_transport(
         file_u,
         years, 
         preprocess,
+        arakawa_grid = '',
         file_tracer = '',
         tracer_var = '',
         product = 'water',
@@ -39,23 +39,25 @@ def calc_transport(
     file_u = preprocess(file_u).drop_duplicates('time')
     file_t = preprocess(file_t)
     
-    
     # Determine the Arakawa grid type from the datasets - surface and one timestep
     vi = file_v.isel(lev=0, time=0).load()
     ui = file_u.isel(lev=0, time=0).load()
     ti = file_t.isel(lev=0, time=0).load()
 
-    Arakawa_grid = arakawa.check_Arakawa(ui, vi, ti, model)
+    if arakawa_grid in ['Arakawa-A', 'Arakawa-B', 'Arakawa-C']:
+        Arakawa_grid = arakawa_grid
+    else:
+        Arakawa_grid = arakawa.check_Arakawa(ui, vi, ti, model)
 
     # Calculate the indices from the datasets - surface and one timestep
-    indices, indices_dict = func.get_uv_indices(ti, strait, coords, Arakawa_grid)
+    indices, indices_dict = ind.get_uv_indices(ti, strait, coords, Arakawa_grid)
 
     # Create subsets of the datasets
     # setting x and y range to be a bit bigger than the actual range to not lose
     # any data when rolling over the subset datasets
     x_range = (indices['Tx'].min() - 4, indices['Tx'].max() + 4)
     y_range = (indices['Ty'].min() - 4, indices['Ty'].max() + 4)
-    time_range = func.reformat_years(years)
+    time_range = prepro.reformat_years(years)
 
     # subset the dataset for x range, y range and time range
     t_sub = file_t.sel(x=slice(*x_range), y=slice(*y_range), time=slice(*time_range))
@@ -63,7 +65,7 @@ def calc_transport(
     u_sub = file_u.sel(x=slice(*x_range), y=slice(*y_range), time=slice(*time_range))
 
     if plot_grid:
-        plotting.gridselection_plot(t_sub, 'thetao', 
+        ind.gridselection_plot(t_sub, 'thetao', 
                                     u_sub, 'umo',
                                     indices, model, strait)
 
@@ -185,7 +187,7 @@ def calc_transport(
     
     # Plotting the gridcels selected
     if arrows:
-        plotting.gridselection_plot(t_sub, 'thetao', 
+        ind.gridselection_plot(t_sub, 'thetao', 
                                     u_sub, 'umo',
                                     indices, model, strait, 
                                     u_transports, v_transports,
@@ -213,3 +215,5 @@ def calc_transport(
         
     return indices, transport
 
+
+# %%
