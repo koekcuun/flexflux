@@ -95,7 +95,14 @@ def preprocess(ds):
     return ds
 
 
-# Included in rename_cmip6, but TODO check why I had this separately
+# rename_cmip6 from xmip does not rename dimensions if they are CF-compliant.
+# Most vertical dimensions are called 'lev', which is a generic name.
+# - olevel = ocean level index
+# - deptht = tracer depth
+# - depthu/depthv = velocity depths
+# - zlev = z-coordinate
+# I still changed these names to lev, to be able to use lev in the rest of the
+# code, but I do print a message if I do so.
 def rename_time_lev(ds):
     rename_dict = {
         "lev": [
@@ -114,6 +121,7 @@ def rename_time_lev(ds):
         for target, candidates in rename_dict.items():
             if i in candidates:
                 ds = ds.rename({i: target})
+                print(f"renamed '{i}' to '{target}'")
     return ds
 
 
