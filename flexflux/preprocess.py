@@ -45,7 +45,7 @@ rename_dict = {
 
 
 # %% Main preprocessing function for cmip6 datasets
-def _preprocess(ds):
+def preprocess(ds):
     """Check if a dataset is provided as an xarray dataset and do the following preprocessing
     steps:
     - From xmip.preprocessing:
@@ -74,7 +74,8 @@ def _preprocess(ds):
     """
     if isinstance(ds, xr.Dataset):
         ds = ds.copy()
-        ds = xmip.preprocessing.rename_cmip6(ds, rename_dict=renaming_dict_exp())
+        ds = rename_time_lev(ds)
+        ds = xmip.preprocessing.rename_cmip6(ds, rename_dict=rename_dict)
         ds = xmip.preprocessing.promote_empty_dims(ds)
         ds = xmip.preprocessing.broadcast_lonlat(ds)
         ds = xmip.preprocessing.correct_coordinates(ds)
@@ -95,16 +96,25 @@ def _preprocess(ds):
 
 
 # Included in rename_cmip6, but TODO check why I had this separately
-# def rename_time_lev(ds):
-#     rename_dict = {
-#         "lev": ["deptht", "olevel", "zlev", "olev", "depth","depthu","depthv","ncl1"],
-#         "time": ["time_counter"],
-#     }
-#     for i in ds.coords:
-#         for target, candidates in rename_dict.items():
-#             if i in candidates:
-#                 ds = ds.rename({i: target})
-#     return ds
+def rename_time_lev(ds):
+    rename_dict = {
+        "lev": [
+            "deptht",
+            "olevel",
+            "zlev",
+            "olev",
+            "depth",
+            "depthu",
+            "depthv",
+            "ncl1",
+        ],
+        "time": ["time_counter"],
+    }
+    for i in ds.coords:
+        for target, candidates in rename_dict.items():
+            if i in candidates:
+                ds = ds.rename({i: target})
+    return ds
 
 
 def corr_lev(ds):
