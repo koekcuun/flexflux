@@ -3,7 +3,9 @@
 import numpy as np
 import pandas as pd
 import warnings
-from coords import distance
+from flexflux.coordinates import distance
+from flexflux.coordinates import def_latlons
+import matplotlib.pyplot as plt
 
 #%%
 
@@ -108,7 +110,7 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, res=0.1):
     """
 
     # get the resolution and the latitudes and longitudes
-    lat, lon = coords.def_latlons(strait, coords, res=res)
+    lat, lon = def_latlons(strait, coords, res=res)
 
     # create a new empty dataset to store the indices in
     indices = pd.DataFrame(columns=["Tx", "Ty"], index=range(len(lon)))
@@ -220,7 +222,7 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, res=0.1):
                 # transect is over y-axis | so use x-velocity -> (uo)
                 u_v = "u"
                 dist_x = 0
-                dist_y = coords.distance(lat1, lon1, lat2, lon2)
+                dist_y = distance(lat1, lon1, lat2, lon2)
                 # ^ for the first cell, we don't have a previous cell, so we assume
                 #   distance to the next cell centre corresponds to the edge length
                 if Ty2 > Ty1:
@@ -262,7 +264,7 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, res=0.1):
                 # transect is over y-axis | so use x-velocity -> (uo)
                 u_v = "u"
                 dist_x = 0
-                dist_y = coords.distance(lat0, lon0, lat1, lon1)
+                dist_y = distance(lat0, lon0, lat1, lon1)
                 if Ty1 > Ty0:
                     # increase in y, so transect direction is upwards, so to get uo
                     # to the right of the transect: uo
@@ -277,7 +279,7 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, res=0.1):
             elif Ty1 == Ty0:
                 # transect is over x-axis - so use y-velocity ^ (vo)
                 u_v = "v"
-                dist_x = coords.distance(lat0, lon0, lat1, lon1)
+                dist_x = distance(lat0, lon0, lat1, lon1)
                 dist_y = 0
                 if Tx1 > Tx0:
                     # increase in x, so transect is towards the right, vo is directed
@@ -503,3 +505,125 @@ def get_uv_indices_Arakawa_B_or_C(indices, i, Tx1, Ty1, lat1, lon1, Tdataset):
             dir_v = 1
 
     return (ux1, uy1, vx1, vy1, u_v, dir_u, dir_v, dist_x, dist_y)
+
+def gridselection_plot(t_sub,
+                       t_var,
+                       u_sub,
+                       u_var,
+                       indices,
+                       model, 
+                       strait,
+                       u_transports = '',
+                       v_transports = '',
+                       arrows = False,
+                       lev = False,
+                       time = False):
+    
+    fig, ax = plt.subplots(dpi=300)
+    
+    x_range = (min(indices.Tx - 4), max(indices.Tx + 4))
+    y_range = (min(indices.Ty - 4), max(indices.Ty + 4))
+    
+    if lev:
+        if time:
+            def select_data (ds):
+                return ds.isel(lev = lev).isel(time = time)
+        else:
+            def select_data (ds):
+                return ds.isel(lev = lev).mean(dim = 'time')
+    else:
+        if time:
+            def select_data (ds):
+                return ds.sum('lev').isel(time = time)
+        else:
+            def select_data (ds):
+                return ds.sum('lev').mean('time')
+    
+    im = select_data(u_sub)[u_var].plot(add_colorbar = False)
+    plt.colorbar(im).ax.set_ylabel(f'{u_sub.umo.long_name} [{u_sub.umo.units}]')
+    
+    for y in range(*y_range):
+        ax.axhline(y + 0.5, c="xkcd:dark", alpha=0.2)
+    for x in range(*x_range):
+        ax.axvline(x + 0.5, c="xkcd:dark", alpha=0.2)
+    
+    for y in t_sub.y:
+        for x in t_sub.x:
+            if ~(t_sub.thetao.isel(time=0, lev=0).sel(y=y, x=x).notnull().data):
+                ax.scatter(x, y, c="xkcd:red", alpha=0.5, s=30, marker = 'x')
+    
+    if arrows:
+        if not (u_transports.isnull().all() and v_transports.isnull().all()):
+            u_max = abs(select_data(u_transports)).max().values
+            v_max = abs(select_data(v_transports)).max().values
+            max_transport = max(u_max, v_max)  # Get the maximum value for scaling
+            scale = max_transport / 3 if max_transport > 0 else None 
+        else:
+            scale = None
+    
+    if arrows == 'centered':
+        add_x = 0
+        add_y = 0
+    else: 
+        add_x = 0.5
+        add_y = 0.5
+        
+    for i, section in indices.iterrows():
+        ax.scatter(section.Tx, section.Ty, c="xkcd:strawberry", s=5)
+        if "u" in section.u_v:
+            # The plotting doesnt depend on Arakawa grid type
+            
+            ax.plot(
+                [section.Tx + 0.5 * section.dir_u, section.Tx + 0.5 * section.dir_u],
+                [section.Ty - 0.5, section.Ty + 0.5],
+                c="black",
+                )
+            if arrows:
+                transport_cell = select_data(u_transports).sel(cell_selection = i)                
+                color = 'xkcd:blue green'
+                    
+                ax.quiver(section.Tx + add_x, section.Ty,
+                    transport_cell * section.dir_u,
+                    0,
+                    scale_units = "xy",
+                    scale=scale,
+                    color=color,
+                    )
+            else:
+                ax.plot(
+                    [section.Tx, section.Tx + 0.5 * section.dir_u],
+                    [section.Ty, section.Ty],
+                    c="xkcd:strawberry",
+                    )
+    
+        if "v" in section.u_v:
+            ax.plot(
+                [section.Tx - 0.5, section.Tx + 0.5],
+                [section.Ty + 0.5 * section.dir_v, section.Ty + 0.5 * section.dir_v],
+                c="black",
+                )
+            if arrows:
+                transport_cell = select_data(v_transports).sel(cell_selection = i)
+                color = 'xkcd:blue green'
+                
+                ax.quiver(section.Tx, section.Ty - add_y,
+                    0,
+                    transport_cell * section.dir_v,
+                    scale_units="xy",
+                    scale=scale,
+                    color=color,
+                    )
+                
+            else:
+                ax.plot(
+                    [section.Tx, section.Tx],
+                    [section.Ty, section.Ty + 0.5 * section.dir_v],
+                    c="xkcd:strawberry",
+                    )
+    ax.scatter(indices.loc[0].Tx, indices.loc[0].Ty, c="xkcd:dodger blue", s=5, zorder=10)
+    ax.set_aspect(1)
+    ax.set_xlabel("x (u)")
+    ax.set_ylabel("y (v)")
+    ax.set_title(f"gridcells selected {model} {strait}")
+    
+    plt.show()

@@ -1,5 +1,6 @@
 .DS_Store
 test-data/
+test-output/
 
 
 # Byte-compiled / optimized / DLL files
