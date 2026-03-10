@@ -1,4 +1,4 @@
-#%%
+# %%
 
 import numpy as np
 import pandas as pd
@@ -7,7 +7,8 @@ from flexflux.coordinates import distance
 from flexflux.coordinates import def_latlons
 import matplotlib.pyplot as plt
 
-#%%
+# %%
+
 
 def select_first_last_point(lat_start, lon_start, dataset):
     """
@@ -100,6 +101,7 @@ def select_next_points(Tdataset, x_1, y_1, lat_2, lon_2):
     }
 
     return movement_map[min(distances, key=distances.get)]
+
 
 def get_uv_indices(ti, strait, coords, Arakawa_grid, res=0.1):
     # u_transport, v_transport,
@@ -328,9 +330,8 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, res=0.1):
 
     # drop the first index
     indices = indices.drop(indices.head(1).index).reset_index(drop=True)
-    
+
     indices_dict = {col: indices[col].to_numpy() for col in indices.columns}
-    
 
     return indices, indices_dict
 
@@ -506,124 +507,143 @@ def get_uv_indices_Arakawa_B_or_C(indices, i, Tx1, Ty1, lat1, lon1, Tdataset):
 
     return (ux1, uy1, vx1, vy1, u_v, dir_u, dir_v, dist_x, dist_y)
 
-def gridselection_plot(t_sub,
-                       t_var,
-                       u_sub,
-                       u_var,
-                       indices,
-                       model, 
-                       strait,
-                       u_transports = '',
-                       v_transports = '',
-                       arrows = False,
-                       lev = False,
-                       time = False):
-    
+
+def gridselection_plot(
+    t_sub,
+    t_var,
+    u_sub,
+    u_var,
+    indices,
+    model,
+    strait,
+    u_transports="",
+    v_transports="",
+    arrows=False,
+    lev=False,
+    time=False,
+):
+
     fig, ax = plt.subplots(dpi=300)
-    
+
     x_range = (min(indices.Tx - 4), max(indices.Tx + 4))
     y_range = (min(indices.Ty - 4), max(indices.Ty + 4))
-    
+
     if lev:
         if time:
-            def select_data (ds):
-                return ds.isel(lev = lev).isel(time = time)
+
+            def select_data(ds):
+                return ds.isel(lev=lev).isel(time=time)
+
         else:
-            def select_data (ds):
-                return ds.isel(lev = lev).mean(dim = 'time')
+
+            def select_data(ds):
+                return ds.isel(lev=lev).mean(dim="time")
+
     else:
         if time:
-            def select_data (ds):
-                return ds.sum('lev').isel(time = time)
+
+            def select_data(ds):
+                return ds.sum("lev").isel(time=time)
+
         else:
-            def select_data (ds):
-                return ds.sum('lev').mean('time')
-    
-    im = select_data(u_sub)[u_var].plot(add_colorbar = False)
-    plt.colorbar(im).ax.set_ylabel(f'{u_sub.umo.long_name} [{u_sub.umo.units}]')
-    
+
+            def select_data(ds):
+                return ds.sum("lev").mean("time")
+
+    im = select_data(u_sub)[u_var].plot(add_colorbar=False)
+    plt.colorbar(im).ax.set_ylabel(f"{u_sub.umo.long_name} [{u_sub.umo.units}]")
+
     for y in range(*y_range):
         ax.axhline(y + 0.5, c="xkcd:dark", alpha=0.2)
     for x in range(*x_range):
         ax.axvline(x + 0.5, c="xkcd:dark", alpha=0.2)
-    
+
     for y in t_sub.y:
         for x in t_sub.x:
-            if ~(t_sub.thetao.isel(time=0, lev=0).sel(y=y, x=x).notnull().data):
-                ax.scatter(x, y, c="xkcd:red", alpha=0.5, s=30, marker = 'x')
-    
+            if ~(t_sub[t_var].isel(time=0, lev=0).sel(y=y, x=x).notnull().data):
+                ax.scatter(x, y, c="xkcd:red", alpha=0.5, s=30, marker="x")
+
     if arrows:
         if not (u_transports.isnull().all() and v_transports.isnull().all()):
             u_max = abs(select_data(u_transports)).max().values
             v_max = abs(select_data(v_transports)).max().values
             max_transport = max(u_max, v_max)  # Get the maximum value for scaling
-            scale = max_transport / 3 if max_transport > 0 else None 
+            scale = max_transport / 3 if max_transport > 0 else None
         else:
             scale = None
-    
-    if arrows == 'centered':
+
+    if arrows == "centered":
         add_x = 0
         add_y = 0
-    else: 
+    else:
         add_x = 0.5
         add_y = 0.5
-        
+
     for i, section in indices.iterrows():
         ax.scatter(section.Tx, section.Ty, c="xkcd:strawberry", s=5)
         if "u" in section.u_v:
             # The plotting doesnt depend on Arakawa grid type
-            
+
             ax.plot(
                 [section.Tx + 0.5 * section.dir_u, section.Tx + 0.5 * section.dir_u],
                 [section.Ty - 0.5, section.Ty + 0.5],
                 c="black",
-                )
+            )
             if arrows:
-                transport_cell = select_data(u_transports).sel(cell_selection = i)                
-                color = 'xkcd:blue green'
-                    
-                ax.quiver(section.Tx + add_x, section.Ty,
+                transport_cell = select_data(u_transports).sel(cell_selection=i)
+                color = "xkcd:blue green"
+
+                ax.quiver(
+                    section.Tx + add_x,
+                    section.Ty,
                     transport_cell * section.dir_u,
                     0,
-                    scale_units = "xy",
+                    scale_units="xy",
                     scale=scale,
                     color=color,
-                    )
+                )
             else:
                 ax.plot(
                     [section.Tx, section.Tx + 0.5 * section.dir_u],
                     [section.Ty, section.Ty],
                     c="xkcd:strawberry",
-                    )
-    
+                )
+
         if "v" in section.u_v:
             ax.plot(
                 [section.Tx - 0.5, section.Tx + 0.5],
                 [section.Ty + 0.5 * section.dir_v, section.Ty + 0.5 * section.dir_v],
                 c="black",
-                )
+            )
             if arrows:
-                transport_cell = select_data(v_transports).sel(cell_selection = i)
-                color = 'xkcd:blue green'
-                
-                ax.quiver(section.Tx, section.Ty - add_y,
+                transport_cell = select_data(v_transports).sel(cell_selection=i)
+                color = "xkcd:blue green"
+
+                ax.quiver(
+                    section.Tx,
+                    section.Ty - add_y,
                     0,
                     transport_cell * section.dir_v,
                     scale_units="xy",
                     scale=scale,
                     color=color,
-                    )
-                
+                )
+
             else:
                 ax.plot(
                     [section.Tx, section.Tx],
                     [section.Ty, section.Ty + 0.5 * section.dir_v],
                     c="xkcd:strawberry",
-                    )
-    ax.scatter(indices.loc[0].Tx, indices.loc[0].Ty, c="xkcd:dodger blue", s=5, zorder=10)
+                )
+    ax.scatter(
+        indices.loc[0].Tx, indices.loc[0].Ty, c="xkcd:dodger blue", s=5, zorder=10
+    )
     ax.set_aspect(1)
     ax.set_xlabel("x (u)")
     ax.set_ylabel("y (v)")
     ax.set_title(f"gridcells selected {model} {strait}")
-    
+
     plt.show()
+
+
+# %%
