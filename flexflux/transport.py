@@ -2,12 +2,12 @@
 import xarray as xr
 import time
 
-from flexflux import determine_arakawa as arakawa
 import flexflux.get_indices
 
 # from flexflux import preprocess as prepro
 import flexflux
 import flexflux.preprocess
+import flexflux.determine_arakawa
 
 # %% define the function
 
@@ -32,8 +32,7 @@ def calc_transport(
     file_tracer=None,
     tracer_var="",
     product="water",
-    plot_grid=False,
-    arrows=False,
+    show_plot=False,
     save_dir=None,
     transport_only=True,
     rho=1027,
@@ -53,7 +52,7 @@ def calc_transport(
     if arakawa_grid in ["Arakawa-A", "Arakawa-B", "Arakawa-C"]:
         Arakawa_grid = arakawa_grid
     else:
-        Arakawa_grid = arakawa.check_Arakawa(ui, vi, ti, model)
+        Arakawa_grid = flexflux.determine_arakawa.check_Arakawa(ui, vi, ti, model)
 
     # Calculate the indices from the datasets - surface and one timestep
     indices, indices_dict = flexflux.get_indices.get_uv_indices(
@@ -68,17 +67,12 @@ def calc_transport(
     time_range = flexflux.preprocess.reformat_years(years)
 
     # subset the dataset for x range, y range and time range
-    if file_t:
-        t_sub = file_t.sel(
-            x=slice(*x_range), y=slice(*y_range), time=slice(*time_range)
-        )
+    # if file_t:
+    #     t_sub = file_t.sel(
+    #         x=slice(*x_range), y=slice(*y_range), time=slice(*time_range)
+    #     )
     v_sub = file_v.sel(x=slice(*x_range), y=slice(*y_range), time=slice(*time_range))
     u_sub = file_u.sel(x=slice(*x_range), y=slice(*y_range), time=slice(*time_range))
-
-    if plot_grid:
-        flexflux.get_indices.gridselection_plot(
-            v_sub, "vmo", u_sub, "umo", indices, model, strait
-        )
 
     # select the transports trough the indices
     transports = {"u_transport": {}, "v_transport": {}}
@@ -202,20 +196,15 @@ def calc_transport(
             )
 
     # Plotting the gridcels selected
-    if arrows:
+    if show_plot:
         flexflux.get_indices.gridselection_plot(
-            v_sub,
-            "vmo",
-            # t_sub,
-            # "thetao",
-            u_sub,
-            "umo",
-            indices,
-            model,
-            strait,
-            u_transports,
-            v_transports,
-            arrows=arrows,
+            plotting_ds=u_sub,
+            plotting_var="umo" if "umo" in u_sub else "uo",
+            indices=indices,
+            model=model,
+            strait=strait,
+            u_transports=u_transports,
+            v_transports=v_transports,
         )
 
     # create the total transport dataset
