@@ -125,6 +125,22 @@ def rename_time_lev(ds):
     return ds
 
 
+def prep_time_data(ds):
+    if ds.time.dtype != "<M8[ns]":
+        datetimeindex = (
+            ds.indexes["time"]
+            .to_datetimeindex(unsafe=True, time_unit="ns")
+            .to_period("M")
+            .to_timestamp()
+        )
+    else:
+        datetimeindex = ds.indexes["time"].to_period("M").to_timestamp()
+    ds["time"] = datetimeindex
+    ds = ds.drop_duplicates(dim="time")
+
+    return ds
+
+
 def corr_lev(ds):
     # if necessary, convert lev from centimeters to meters
     if "lev" in ds.dims:
