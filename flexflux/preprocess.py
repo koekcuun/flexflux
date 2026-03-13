@@ -75,6 +75,7 @@ def preprocess(ds):
     if isinstance(ds, xr.Dataset):
         ds = ds.copy()
         ds = rename_time_lev(ds)
+        ds = prep_time_data(ds)
         ds = xmip.preprocessing.rename_cmip6(ds, rename_dict=rename_dict)
         ds = xmip.preprocessing.promote_empty_dims(ds)
         ds = xmip.preprocessing.broadcast_lonlat(ds)
@@ -126,17 +127,18 @@ def rename_time_lev(ds):
 
 
 def prep_time_data(ds):
-    if ds.time.dtype != "<M8[ns]":
-        datetimeindex = (
-            ds.indexes["time"]
-            .to_datetimeindex(unsafe=True, time_unit="ns")
-            .to_period("M")
-            .to_timestamp()
-        )
-    else:
-        datetimeindex = ds.indexes["time"].to_period("M").to_timestamp()
-    ds["time"] = datetimeindex
-    ds = ds.drop_duplicates(dim="time")
+    if "time" in ds:
+        if ds.time.dtype != "<M8[ns]":
+            datetimeindex = (
+                ds.indexes["time"]
+                .to_datetimeindex(unsafe=True, time_unit="ns")
+                .to_period("M")
+                .to_timestamp()
+            )
+        else:
+            datetimeindex = ds.indexes["time"].to_period("M").to_timestamp()
+        ds["time"] = datetimeindex
+        ds = ds.drop_duplicates(dim="time")
 
     return ds
 
