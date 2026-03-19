@@ -31,7 +31,6 @@ def calc_transport(
     arakawa_grid="",
     file_tracer=None,
     tracer_var="",
-    product="water",
     show_plot=False,
     save_dir=None,
     transport_only=True,
@@ -67,17 +66,8 @@ def calc_transport(
     time_range = flexflux.preprocess.reformat_years(years)
 
     # subset the dataset for x range, y range and time range
-    # if file_t:
-    #     t_sub = file_t.sel(
-    #         x=slice(*x_range), y=slice(*y_range), time=slice(*time_range)
-    #     )
     v_sub = file_v.sel(x=slice(*x_range), y=slice(*y_range), time=slice(*time_range))
     u_sub = file_u.sel(x=slice(*x_range), y=slice(*y_range), time=slice(*time_range))
-
-    # select the transports trough the indices
-    transports = {"u_transport": {}, "v_transport": {}}
-    if product == "tracer":
-        transports.update({"tracer_conc": {}})
 
     # For arakawa A, the selection of ux, uy, vx, vy is the same as for Arakawa B,
     # But the gridpoints are already in the correct locations, so no rolling of the
@@ -93,85 +83,90 @@ def calc_transport(
 
     start2 = time.perf_counter()
 
-    if product == "tracer":
+    # select the transports trough the indices
+    transports = {"u_water_transport": {}, "v_water_transport": {}}
+
+    if file_tracer:
+        transports.update(
+            {
+                "tracer_conc": {},
+                "u_tracer_transport": {},
+                "v_tracer_transport": {},
+            }
+        )
         file_tracer = preprocess(file_tracer).drop_duplicates("time")
         tracer_sub = file_tracer.sel(
             x=slice(*x_range), y=slice(*y_range), time=slice(*time_range)
         )
-
         u_sub_tracer = (
-            u_sub.umo / rho * tracer_sub[tracer_var]
+            u_sub.umo * tracer_sub[tracer_var] / rho
         )  # from mass transport to volume transport
         v_sub_tracer = (
-            v_sub.vmo / rho * tracer_sub[tracer_var]
+            v_sub.vmo * tracer_sub[tracer_var] / rho
         )  # from mass transport to volume transport
-        flipped_u_sub_tracer = u_sub_tracer * -1
-        flipped_v_sub_tracer = v_sub_tracer * -1
 
         tracer = tracer_sub[tracer_var]
 
-    else:
-        flipped_u_sub = u_sub * -1
-        flipped_v_sub = v_sub * -1
-
     end2 = time.perf_counter()
     elapsed2 = end2 - start2
-    print(f"Time taken to flip both datasets: {elapsed2:.6f} seconds")
+    print(f"Time taken to calculate tracer transport: {elapsed2:.6f} seconds")
 
     start3 = time.perf_counter()
-    # for i in tqdm(range(len(indices))):
     for i, row in indices.iterrows():
 
         # select u_velocity from ux and uy and v_velocity from vx and vy
         # used subsets because select on the entire dataset is slow
 
-        if product == "water":
+        if row.dir_u > 0:
+            u_water_trans = u_sub.umo.sel(x=row.ux, y=row.uy)
+        elif row.dir_u < 0:
+            u_water_trans = -u_sub.umo.sel(x=row.ux, y=row.uy)
+        elif row.dir_u == 0:
+            u_water_trans = u_sub.umo.sel(x=row.ux, y=row.uy) * 0
+        if row.dir_v > 0:
+            v_water_trans = v_sub.vmo.sel(x=row.vx, y=row.vy)
+        elif row.dir_v < 0:
+            v_water_trans = -v_sub.vmo.sel(x=row.vx, y=row.vy)
+        elif row.dir_v == 0:
+            v_water_trans = v_sub.vmo.sel(x=row.ux, y=row.uy) * 0
+
+        transports["u_water_transport"][i] = u_water_trans
+        transports["v_water_transport"][i] = v_water_trans
+
+        units_water_transport = "kg s-1"
+
+        transports["u_water_transport"][i]["x"] = row.Tx
+        transports["u_water_transport"][i]["y"] = row.Ty
+        transports["v_water_transport"][i]["x"] = row.Tx
+        transports["v_water_transport"][i]["y"] = row.Ty
+
+        if file_tracer:
 
             if row.dir_u > 0:
-                u_trans = u_sub.umo.sel(x=row.ux, y=row.uy)
+                u_tracer_trans = u_sub_tracer.sel(x=row.ux, y=row.uy)
             elif row.dir_u < 0:
-                u_trans = flipped_u_sub.umo.sel(x=row.ux, y=row.uy)
+                u_tracer_trans = -u_sub_tracer.sel(x=row.ux, y=row.uy)
             elif row.dir_u == 0:
-                u_trans = u_sub.umo.sel(x=row.ux, y=row.uy) * 0
+                u_tracer_trans = u_sub_tracer.sel(x=row.ux, y=row.uy) * 0
             if row.dir_v > 0:
-                v_trans = v_sub.vmo.sel(x=row.vx, y=row.vy)
+                v_tracer_trans = v_sub_tracer.sel(x=row.vx, y=row.vy)
             elif row.dir_v < 0:
-                v_trans = flipped_v_sub.vmo.sel(x=row.vx, y=row.vy)
+                v_tracer_trans = -v_sub_tracer.sel(x=row.vx, y=row.vy)
             elif row.dir_v == 0:
-                v_trans = v_sub.vmo.sel(x=row.ux, y=row.uy) * 0
+                v_tracer_trans = v_sub_tracer.sel(x=row.ux, y=row.uy) * 0
 
-            transports["u_transport"][i] = u_trans
-            transports["v_transport"][i] = v_trans
-
-            units_transport = "kg s-1"
-
-        if product == "tracer":
-
-            if row.dir_u > 0:
-                u_trans = u_sub_tracer.sel(x=row.ux, y=row.uy)
-            elif row.dir_u < 0:
-                u_trans = flipped_u_sub_tracer.sel(x=row.ux, y=row.uy)
-            elif row.dir_u == 0:
-                u_trans = u_sub_tracer.sel(x=row.ux, y=row.uy) * 0
-            if row.dir_v > 0:
-                v_trans = v_sub_tracer.sel(x=row.vx, y=row.vy)
-            elif row.dir_v < 0:
-                v_trans = flipped_v_sub_tracer.sel(x=row.vx, y=row.vy)
-            elif row.dir_v == 0:
-                v_trans = v_sub_tracer.sel(x=row.ux, y=row.uy) * 0
-
-            transports["u_transport"][i] = u_trans
-            transports["v_transport"][i] = v_trans
+            transports["u_tracer_transport"][i] = u_tracer_trans
+            transports["v_tracer_transport"][i] = v_tracer_trans
 
             transports["tracer_conc"][i] = tracer.sel(x=row.Tx, y=row.Ty)
 
-            units_transport = "mol s-1"
+            units_tracer_transport = "mol s-1"
 
-        # set the tracer x and y coordinates
-        transports["u_transport"][i]["x"] = row.Tx
-        transports["u_transport"][i]["y"] = row.Ty
-        transports["v_transport"][i]["x"] = row.Tx
-        transports["v_transport"][i]["y"] = row.Ty
+            # set the tracer x and y coordinates
+            transports["u_tracer_transport"][i]["x"] = row.Tx
+            transports["u_tracer_transport"][i]["y"] = row.Ty
+            transports["v_tracer_transport"][i]["x"] = row.Tx
+            transports["v_tracer_transport"][i]["y"] = row.Ty
 
     end3 = time.perf_counter()
     elapsed3 = end3 - start3
@@ -179,21 +174,27 @@ def calc_transport(
 
     start4 = time.perf_counter()
     # make the datasets for u transport and v transport along the transect
-    u_transports = xr.concat(
-        transports["u_transport"].values(), dim="cell_selection"
+    u_water_transports = xr.concat(
+        transports["u_water_transport"].values(), dim="cell_selection"
     ).assign_coords({"cell_selection": range(len(indices))})
-    v_transports = xr.concat(
-        transports["v_transport"].values(), dim="cell_selection"
+    v_water_transports = xr.concat(
+        transports["v_water_transport"].values(), dim="cell_selection"
     ).assign_coords({"cell_selection": range(len(indices))})
 
-    if product == "tracer":
+    if file_tracer:
         concentrations = xr.concat(
             transports["tracer_conc"].values(), dim="cell_selection"
         ).assign_coords({"cell_selection": range(len(indices))})
-        if save_dir:
-            concentrations.to_dataset(name=tracer_var).to_netcdf(
-                f"{save_dir}{tracer_var}_concentrations_{strait}_{model}_{years}.nc"
-            )
+        u_tracer_transports = xr.concat(
+            transports["u_tracer_transport"].values(), dim="cell_selection"
+        ).assign_coords({"cell_selection": range(len(indices))})
+        v_tracer_transports = xr.concat(
+            transports["v_tracer_transport"].values(), dim="cell_selection"
+        ).assign_coords({"cell_selection": range(len(indices))})
+        # if save_dir:
+        #     concentrations.to_dataset(name=tracer_var).to_netcdf(
+        #         f"{save_dir}{tracer_var}_concentrations_{strait}_{model}_{years}.nc"
+        #     )
 
     # Plotting the gridcels selected
     if show_plot:
@@ -203,33 +204,51 @@ def calc_transport(
             indices=indices,
             model=model,
             strait=strait,
-            u_transports=u_transports,
-            v_transports=v_transports,
+            u_transports=u_tracer_transports,
+            v_transports=v_tracer_transports,
         )
 
     # create the total transport dataset
-    transport = v_transports.fillna(0) + u_transports.fillna(0)
-    transport = transport.where(transport != 0)
+    water_transport = v_water_transports.fillna(0) + u_water_transports.fillna(0)
+    water_transport = water_transport.where(water_transport != 0)
 
-    transport = (
-        transport.assign_coords(u_transports.coords)
-        .where(transport != 0)
+    water_transport = (
+        water_transport.assign_coords(u_water_transports.coords)
+        .where(water_transport != 0)
         .assign_attrs(
             standard_name="horizontal_flux",
             long_name="Horizontal flux",
-            units=units_transport,
+            units=units_water_transport,
         )
     )
-    if save_dir:
-        savename = f"{save_dir}{tracer_var}_transport_{strait}_{model}_{years}.nc"
-        transport.to_dataset(name="transport").to_netcdf(savename)
-        indices.to_csv(f"{save_dir}{strait}_indices_{model}.csv")
+
+    if file_tracer:
+        tracer_transport = v_tracer_transports.fillna(0) + u_tracer_transports.fillna(0)
+        tracer_transport = tracer_transport.where(tracer_transport != 0)
+
+        tracer_transport = (
+            tracer_transport.assign_coords(u_tracer_transports.coords)
+            .where(tracer_transport != 0)
+            .assign_attrs(
+                standard_name="horizontal_flux",
+                long_name="Horizontal flux",
+                units=units_tracer_transport,
+            )
+        )
+
+    # if save_dir:
+    #     savename = f"{save_dir}{tracer_var}_transport_{strait}_{model}_{years}.nc"
+    #     transport.to_dataset(name="transport").to_netcdf(savename)
+    #     indices.to_csv(f"{save_dir}{strait}_indices_{model}.csv")
 
     end4 = time.perf_counter()
     elapsed4 = end4 - start4
     print(f"Time taken for the rest of the function: {elapsed4:.6f} seconds")
 
-    return indices, transport
+    if file_tracer:
+        return indices, water_transport, tracer_transport, concentrations
+    else:
+        return indices, water_transport
 
 
 # %%
