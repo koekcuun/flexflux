@@ -529,12 +529,14 @@ def gridselection_plot(
         if lev:
             ds = ds.isel(lev=lev)
         else:
-            ds = ds.sum("lev")
+            if "lev" in ds.coords:
+                ds = ds.sum("lev")
 
         if time:
             ds = ds.isel(time=time)
         else:
-            ds = ds.mean(dim="time")
+            if "time" in ds.coords:
+                ds = ds.mean(dim="time")
 
         return ds
 
@@ -552,15 +554,10 @@ def gridselection_plot(
     # set x markers in the cells with no data, these are the "land" cells
     for y in plotting_ds.y:
         for x in plotting_ds.x:
-            if ~(
-                plotting_ds[plotting_var]
-                .isel(time=0, lev=0)
-                .sel(y=y, x=x)
-                .notnull()
-                .data
-            ):
+            if ~(select_data(plotting_ds)[plotting_var].sel(y=y, x=x).notnull().data):
                 ax.scatter(x, y, c="xkcd:red", alpha=0.5, s=30, marker="x", zorder=3)
 
+    # set the scale for the quivers
     if not (u_transports.isnull().all() and v_transports.isnull().all()):
         u_max = abs(select_data(u_transports)).max().values
         v_max = abs(select_data(v_transports)).max().values
