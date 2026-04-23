@@ -150,6 +150,9 @@ def corr_lev(ds):
             with xr.set_options(keep_attrs=True):
                 ds["lev"] = ds.lev / 100
                 ds["lev"].attrs["units"] = "m"
+                print(
+                    f"converted lev from' {ds.lev.units}' to '{ds.lev.units.replace("cm", "m")}'"
+                )
     return ds
 
 
