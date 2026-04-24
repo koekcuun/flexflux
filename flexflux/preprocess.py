@@ -83,7 +83,6 @@ def preprocess(ds):
         ds = corr_lev(ds)
         ds = lon_to_180(ds)
         ds = corr_xyseries(ds)
-        ds = corr_indices(ds)
         ds = corr_dims_latlon(ds)
         ds = corr_updown(ds)
         ds = corr_xy_points(ds)
@@ -104,22 +103,25 @@ def preprocess(ds):
 # - zlev = z-coordinate
 # I still changed these names to lev, to be able to use lev in the rest of the
 # code, but I do print a message if I do so.
+
+rename_time_lev_dict = {
+    "lev": [
+        "deptht",
+        "olevel",
+        "zlev",
+        "olev",
+        "depth",
+        "depthu",
+        "depthv",
+        "ncl1",
+    ],
+    "time": ["time_counter"],
+}
+
+
 def rename_time_lev(ds):
-    rename_dict = {
-        "lev": [
-            "deptht",
-            "olevel",
-            "zlev",
-            "olev",
-            "depth",
-            "depthu",
-            "depthv",
-            "ncl1",
-        ],
-        "time": ["time_counter"],
-    }
     for i in ds.coords:
-        for target, candidates in rename_dict.items():
+        for target, candidates in rename_time_lev_dict.items():
             if i in candidates:
                 ds = ds.rename({i: target})
                 print(f"renamed '{i}' to '{target}'")
@@ -127,6 +129,8 @@ def rename_time_lev(ds):
 
 
 def prep_time_data(ds):
+    # This works for monthly datasets, but it drops rows if there is more
+    # than one entry per month. Fine for CMIP6.
     if "time" in ds:
         if ds.time.dtype != "<M8[ns]":
             datetimeindex = (
@@ -172,18 +176,6 @@ def corr_xyseries(ds):
             ds = ds.rename({"x": "y", "y": "x"})
     except ValueError:
         pass
-    return ds
-
-
-def corr_indices(ds):
-    if np.sign(ds.y.min()) == -1:
-        ds["y"] = np.arange(1, len(ds.y) + 1)
-    if np.sign(ds.x.min()) == -1:
-        ds["x"] = np.arange(1, len(ds.x) + 1)
-    if ds.x.min() <= 0.9:
-        ds["x"] = np.arange(1, len(ds.x) + 1)
-    if ds.y.min() <= 0.9:
-        ds["y"] = np.arange(1, len(ds.y) + 1)
     return ds
 
 
