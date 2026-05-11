@@ -45,32 +45,19 @@ rename_dict = {
 
 
 # %% Main preprocessing function for cmip6 datasets
-def preprocess(ds):
-    """Check if a dataset is provided as an xarray dataset and do the following preprocessing
-    steps:
+
+
+def preprocess_light(ds):
+    """
     - From xmip.preprocessing:
-        - rename_cmip6 TODO
-        - promote_empty_dims TODO
-        - broadcast_lonlat TODO
-        - correct_coordinates TODO
+        - rename_cmip6          renames i, j, ni, nj, nlon, nlat etc into x and y
+                                and longitude, nav_lon etc into lon and lat
+        - promote_empty_dims    promotes coordinates to dims
+        - broadcast_lonlat      if lon and lat are 1D, broadcast to 2D
+        - correct_coordinates   moves things from vars to coords
     - Helper functions:
-        - corr_lev(ds)          changes level from cm to m if necessary
-        - lon_to_180(ds)        changes coordinates from 0 to 360 to -180 to 180
-        - corr_xyseries(ds)     ensure dimensions have y first and x second, to match with lat, lon
-        - corr_indices(ds)      TODO
-        - corr_dims_latlon(ds)  ensure that latitude and longitude have dims[0] = y and dims[1] = x
-        - corr_updown(ds)       TODO
-        - corr_xy_points(ds)    TODO
-        - drop_cyclic_points(ds)    TODO
-        - drop_northsouth_duplicate_points(ds)  TODO
-
-    Parameters
-    ----------
-    ds : xarray dataset
-
-    Returns
-    -------
-    ds : corrected xarray dataset
+        - rename_time_lev(ds)   standardizes time and lev names
+        - prep_time_data(ds)    makes sure time is monthly
     """
     if isinstance(ds, xr.Dataset):
         ds = ds.copy()
@@ -80,18 +67,37 @@ def preprocess(ds):
         ds = xmip.preprocessing.promote_empty_dims(ds)
         ds = xmip.preprocessing.broadcast_lonlat(ds)
         ds = xmip.preprocessing.correct_coordinates(ds)
-        ds = corr_lev(ds)
-        ds = lon_to_180(ds)
-        ds = corr_xyseries(ds)
-        ds = corr_dims_latlon(ds)
-        ds = corr_updown(ds)
-        ds = corr_xy_points(ds)
-        ds = drop_cyclic_points(ds)
-        ds = drop_northsouth_duplicate_points(ds)
+
     else:
         raise TypeError(
             "Please provide either a string (file path) or an xarray Dataset."
         )
+
+    return ds
+
+
+def preprocess_full(ds):
+    """
+    - Helper functions:
+        - corr_lev(ds)          changes level from cm to m if necessary
+        - lon_to_180(ds)        changes coordinates from 0 to 360 to -180 to 180
+        - corr_xyseries(ds)     renames x and y if the order is different than expected
+        - corr_xy_points(ds)    resets x and y indices
+        - corr_dims_latlon(ds)  ensure that lat and lon have dims[0] = y and dims[1] = x
+        - corr_updown(ds)       flips y if the grid appears to be upside down
+        - drop_cyclic_points(ds)    TODO
+        - drop_northsouth_duplicate_points(ds)  TODO
+    """
+    ds = ds.copy()
+    ds = corr_lev(ds)
+    ds = lon_to_180(ds)
+    ds = corr_xyseries(ds)
+    ds = corr_xy_points(ds)
+    ds = corr_dims_latlon(ds)
+    ds = corr_updown(ds)
+    ds = drop_cyclic_points(ds)
+    ds = drop_northsouth_duplicate_points(ds)
+
     return ds
 
 
