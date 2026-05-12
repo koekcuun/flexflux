@@ -222,6 +222,103 @@ def drop_northsouth_duplicate_points(ds):
     return ds
 
 
+# %% Arakawa conventions
+
+
+def check_uv_convention(
+    file_u_raw, file_v_raw, file_t_raw, umo_var="umo", vmo_var="vmo", t_var="thetao"
+):
+    """
+    Determine the Arakawa grid, and where umo/vmo are defined relative to the T-grid.
+    Pick a deep-ocean point far from any boundary.
+    Run after light preprocessing, so dimension and variable names are standardized and
+    lat/lon and x/y are present.
+    """
+
+    # Get lats and lons for the u-, v- and tracer files
+    u_lat2d = file_u_raw.lat
+    u_lon2d = file_u_raw.lon
+    v_lat2d = file_v_raw.lat
+    v_lon2d = file_v_raw.lon
+    t_lat2d = file_t_raw.lat
+    t_lon2d = file_t_raw.lon
+
+    # Pick a mid-grid, mid-latitude point on the u grid
+    j = u_lat2d.shape[0] // 2
+    i = u_lat2d.shape[1] // 2
+
+    cell_size = min(
+        abs(float(t_lon2d[j, i + 1] - t_lon2d[j, i])),
+        abs(float(t_lat2d[j + 1, i] - t_lat2d[j, i])),
+    )
+
+    print(f"At raw index (j={j}, i={i}):")
+    print(f"  T center : lat={float(t_lat2d[j,i]):.4f}, lon={float(t_lon2d[j,i]):.4f}")
+    print(f"  umo here : lat={float(u_lat2d[j,i]):.4f}, lon={float(u_lon2d[j,i]):.4f}")
+    print(f"  vmo here : lat={float(v_lat2d[j,i]):.4f}, lon={float(v_lon2d[j,i]):.4f}")
+
+    # Offsets
+    u_t_lat_diff = float(u_lat2d[j, i] - t_lat2d[j, i])
+    u_t_lon_diff = float(u_lon2d[j, i] - t_lon2d[j, i])
+    v_t_lat_diff = float(v_lat2d[j, i] - t_lat2d[j, i])
+    v_t_lon_diff = float(v_lon2d[j, i] - t_lon2d[j, i])
+    print(f"  umo offset from T: dlat={u_t_lat_diff:+.4f}, dlon={u_t_lon_diff:+.4f}")
+    print(f"  vmo offset from T: dlat={v_t_lat_diff:+.4f}, dlon={v_t_lon_diff:+.4f}")
+
+    # Threshold: 1/10 of a cell. Below this is "co-located", above is "staggered".
+    threshold = cell_size / 10
+
+    u_lon_diff_from_t_lon = abs(u_t_lon_diff) > threshold
+    u_lat_diff_from_t_lat = abs(u_t_lat_diff) > threshold
+    v_lon_diff_from_t_lon = abs(v_t_lon_diff) > threshold
+    v_lat_diff_from_t_lat = abs(v_t_lat_diff) > threshold
+
+    # check for Arakawa-A: u and v on the same lats and lons as tracer
+    if (
+        not u_lon_diff_from_t_lon
+        and not u_lat_diff_from_t_lat
+        and not v_lon_diff_from_t_lon
+        and not v_lat_diff_from_t_lat
+    ):
+        grid = "Arakawa-A"
+        print(f"  --> {grid} (or regridded to T-grid)")
+    # check for Arakawa-C: u on the same lats but not the same lons as tracer,
+    # v on the same lons but not the same lats as tracer: Arakawa C
+    elif (
+        u_lon_diff_from_t_lon
+        and v_lat_diff_from_t_lat
+        and not u_lat_diff_from_t_lat
+        and not v_lon_diff_from_t_lon
+    ):
+        if u_t_lon_diff:
+            side_u = "east"
+        else:
+            side_u = "west"
+        if v_t_lat_diff > 0:
+            side_v = "north"
+        else:
+            side_v = "south"
+        grid = "Arakawa-C"
+        print(f"  --> {grid}. umo at {side_u} T-face. vmo at {side_v} T-face.")
+    # check for Arakawa-B: u and v on the same lats and lons, but not on
+    # the same lats and lons as the tracer
+    elif (
+        np.isclose(u_lat2d[j, i], v_lat2d[j, i])
+        and np.isclose(u_lon2d[j, i], v_lon2d[j, i])
+        and u_lat_diff_from_t_lat
+        and u_lon_diff_from_t_lon
+    ):
+        grid = "Arakawa-B"
+        print(f"  --> {grid} (u and v co-located, offset from T)")
+    else:
+        print(
+            "  --> Unrecognized grid — please inspect manually."
+        )  # should this be an error? Or a message?
+        grid = "Unknown"
+
+    return grid
+
+
 # %% other preprocessing functions
 
 # TODO check where this is used
