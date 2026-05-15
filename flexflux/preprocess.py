@@ -225,9 +225,7 @@ def drop_northsouth_duplicate_points(ds):
 # %% Arakawa conventions
 
 
-def check_uv_convention(
-    file_u_raw, file_v_raw, file_t_raw, umo_var="umo", vmo_var="vmo", t_var="thetao"
-):
+def check_uv_convention(file_u_light, file_v_light, file_t_light):
     """
     Determine the Arakawa grid, and where umo/vmo are defined relative to the T-grid.
     Pick a deep-ocean point far from any boundary.
@@ -236,12 +234,12 @@ def check_uv_convention(
     """
 
     # Get lats and lons for the u-, v- and tracer files
-    u_lat2d = file_u_raw.lat
-    u_lon2d = file_u_raw.lon
-    v_lat2d = file_v_raw.lat
-    v_lon2d = file_v_raw.lon
-    t_lat2d = file_t_raw.lat
-    t_lon2d = file_t_raw.lon
+    u_lat2d = file_u_light.lat
+    u_lon2d = file_u_light.lon
+    v_lat2d = file_v_light.lat
+    v_lon2d = file_v_light.lon
+    t_lat2d = file_t_light.lat
+    t_lon2d = file_t_light.lon
 
     # Pick a mid-grid, mid-latitude point on the u grid
     j = u_lat2d.shape[0] // 2
@@ -281,7 +279,8 @@ def check_uv_convention(
         and not v_lat_diff_from_t_lat
     ):
         grid = "Arakawa-A"
-        print(f"  --> {grid} (or regridded to T-grid)")
+        stagger = "unstaggered"
+        print(f"  --> unstaggered {grid} grid (or regridded to T-grid)")
     # check for Arakawa-C: u on the same lats but not the same lons as tracer,
     # v on the same lons but not the same lats as tracer: Arakawa C
     elif (
@@ -290,16 +289,9 @@ def check_uv_convention(
         and not u_lat_diff_from_t_lat
         and not v_lon_diff_from_t_lon
     ):
-        if u_t_lon_diff:
-            side_u = "east"
-        else:
-            side_u = "west"
-        if v_t_lat_diff > 0:
-            side_v = "north"
-        else:
-            side_v = "south"
         grid = "Arakawa-C"
-        print(f"  --> {grid}. umo at {side_u} T-face. vmo at {side_v} T-face.")
+        print(f"  --> {grid} grid")
+
     # check for Arakawa-B: u and v on the same lats and lons, but not on
     # the same lats and lons as the tracer
     elif (
@@ -309,14 +301,40 @@ def check_uv_convention(
         and u_lon_diff_from_t_lon
     ):
         grid = "Arakawa-B"
-        print(f"  --> {grid} (u and v co-located, offset from T)")
+        print(f"  --> {grid} grid (u and v co-located, offset from T)")
     else:
         print(
-            "  --> Unrecognized grid — please inspect manually."
+            "  --> Unrecognized grid — please check manually."
         )  # should this be an error? Or a message?
         grid = "Unknown"
+        stagger = "unknown stagger"
 
-    return grid
+    if grid in ["Arakawa-B", "Arakawa-C"]:
+        if u_t_lon_diff > 0:
+            side_u = "east"
+        elif u_t_lon_diff < 0:
+            side_u = "west"
+        if v_t_lat_diff > 0:
+            side_v = "north"
+        elif v_t_lat_diff < 0:
+            side_v = "south"
+
+        if side_u == "east" and side_v == "north":
+            stagger = "NE-stagger"  # v lives on the north/upper face and u lives on the east/right face
+        elif side_u == "west" and side_v == "south":
+            stagger = "SW-stagger"  # v lives on the south/lower face and u lives on the west/left face
+        elif side_u == "west" and side_v == "north":
+            stagger = "NW-stagger"  # v lives on the north/upper face and u lives on the west/left face
+        elif side_u == "east" and side_v == "south":
+            stagger = "SE-stagger"  # v lives on the south/lower face and u lives on the east/right face
+
+        else:
+            stagger = "unknown stagger"
+            print("  --> Unrecognized staggering - please check manually")
+
+        print(f" {stagger}, umo at {side_u} T-face. vmo at {side_v} T-face.")
+
+    return grid, stagger
 
 
 # %% other preprocessing functions
