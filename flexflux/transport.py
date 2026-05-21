@@ -45,6 +45,11 @@ def calc_transport(
         file_u_light, file_v_light, file_t_light
     )
 
+    if Arakawa_grid != "Arakawa-C":
+        raise ValueError(
+            f"Only Arakawa-C grids are supported for now, got {Arakawa_grid}"
+        )
+
     # full preprocessing, including coordinate changes
     v = preprocess.preprocess_full(file_v_light)
     u = preprocess.preprocess_full(file_u_light)
@@ -124,13 +129,30 @@ def calc_transport(
             t_sub[tracer_var] * allowed_tracer_units[t_sub[tracer_var].units]
         )
 
-        # TODO I need to take the mean of the surrounding gridcells/ roll onto the u and v grid / something
-        u_sub_tracer = (
-            u_sub.umo * t_sub[tracer_var] / rho
-        )  # from mass transport to volume transport
-        v_sub_tracer = (
-            v_sub.vmo * t_sub[tracer_var] / rho
-        )  # from mass transport to volume transport
+        # Calculate volume transport and multiply by tracer transport on the u/v faces
+        # to obtain tracer transport on the correct faces
+        if side_u == "North":
+            u_sub_tracer = (
+                u_sub.umo
+                / rho
+                * t_sub[tracer_var].rolling(x=2, min_periods=1).mean().shift(x=-1)
+            )
+        elif side_u == "South":
+            u_sub_tracer = (
+                u_sub.umo / rho * t_sub[tracer_var].rolling(x=2, min_periods=1).mean()
+            )
+        if side_v == "East":
+            v_sub_tracer = (
+                v_sub.vmo
+                / rho
+                * t_sub[tracer_var].rolling(y=2, min_periods=1).mean().shift(y=-1)
+            )
+        elif side_v == "West":
+            v_sub_tracer = (
+                v_sub.vmo
+                / rho
+                * t_sub[tracer_var].rolling(y=2, min_periods=1).mean().shift
+            )
 
         units_tracer_transport = "mol s-1"
 
