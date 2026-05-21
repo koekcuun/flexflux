@@ -6,8 +6,455 @@ import warnings
 from flexflux.coordinates import distance
 from flexflux.coordinates import def_latlons
 import matplotlib.pyplot as plt
+import matplotlib as mpl
 
 # %%
+
+# Options for the direction to go in, to feed into find_straight_direction(ds)
+# which works for 2 cells (Tx1, Tx2), and three cells (Tx0, Tx1, Tx2), in which
+# Tx1 is the cell from which the direction is determined.
+# cell selection for u and v is dependent on arakawa stagger
+# dir_u and dir_v are the signs of the u and v transport
+# du and dv are the shifts from Tx, so ux = Tx + du, vy = Tx + dv
+# ux is always Tx, vy is always Ty
+
+
+def find_x_direction(Tx_from, Tx_to):
+    if Tx_to > Tx_from:
+        # increase in x:
+        direction = "right"
+        direction_info = {
+            "u_v": "v",
+            "dir_v": -1,
+            "dir_u": 0,
+            "North": {
+                "dux": 0,
+                "dvy": 0,
+            },
+            "South": {
+                "dux": 0,
+                "dvy": 0,
+            },
+        }
+    elif Tx_to < Tx_from:
+        # decrease in x:
+        direction = "left"
+        direction_info = {
+            "u_v": "v",
+            "dir_v": +1,
+            "dir_u": 0,
+            "North": {
+                "dux": 0,
+                "dvy": -1,
+            },
+            "South": {
+                "dux": 0,
+                "dvy": +1,
+            },
+        }
+    return direction, direction_info
+
+
+def find_y_direction(Ty_from, Ty_to):
+    if Ty_to > Ty_from:
+        # increase in y:
+        direction = "up"
+        direction_info = {
+            "u_v": "u",
+            "dir_v": 0,
+            "dir_u": +1,
+            "East": {
+                "dux": -1,
+                "dvy": 0,
+            },
+            "West": {
+                "dux": +1,
+                "dvy": 0,
+            },
+        }
+    elif Ty_to < Ty_from:
+        # decrease in y:
+        direction = "down"
+        direction_info = {
+            "u_v": "u",
+            "dir_u": -1,
+            "dir_v": 0,
+            "East": {
+                "dux": 0,
+                "dvy": 0,
+            },
+            "West": {
+                "dux": 0,
+                "dvy": 0,
+            },
+        }
+    return direction, direction_info
+
+
+def find_direction(Tx_from, Ty_from, Tx_to, Ty_to):
+    # up/down (x doesn't change)
+    if Tx_from == Tx_to:
+        direction, direction_info = find_y_direction(Ty_from, Ty_to)
+    # right/left (y doesn't change)
+    elif Ty_from == Ty_to:  # pure v segment
+        direction, direction_info = find_x_direction(Tx_from, Tx_to)
+
+    return direction, direction_info
+
+
+# The corners are only 'active' in half of the stagger orientations
+active_corners = {
+    # up_then_right is active in North-East and North-West stagger
+    "up_then_right": {
+        "dir_u": +1,
+        "dir_v": -1,
+        "North-East": {"dux": -1, "dvy": 0},
+        "North-West": {"dux": 0, "dvy": 0},
+    },
+    # up_then_left is active in South-West and South-East stagger
+    "up_then_left": {
+        "dir_u": +1,
+        "dir_v": +1,
+        "South-West": {"dux": +1, "dvy": +1},
+        "South-East": {"dux": 0, "dvy": +1},
+    },
+    # down_then_right is active in South-West and South-East stagger
+    "down_then_right": {
+        "dir_u": -1,
+        "dir_v": -1,
+        "South-West": {"dux": 0, "dvy": 0},
+        "South-East": {"dux": -1, "dvy": -1},
+    },
+    # down_then_left is active in North-East and North-West stagger
+    "down_then_left": {
+        "dir_u": -1,
+        "dir_v": +1,
+        "North-East": {"dux": 0, "dvy": -1},
+        "North-West": {"dux": -1, "dvy": -1},
+    },
+    # right_then_up is active in South-West and South-East stagger
+    "right_then_up": {
+        "dir_u": +1,
+        "dir_v": -1,
+        "South-West": {"dux": +1, "dvy": 0},
+        "South-East": {"dux": 0, "dvy": 0},
+    },
+    # left_then_up is active in North-East and North-West stagger
+    "left_then_up": {
+        "dir_u": +1,
+        "dir_v": +1,
+        "North-East": {"dux": -1, "dvy": -1},
+        "North-West": {"dux": 0, "dvy": -1},
+    },
+    # rigth_then_down is active in North-East and North-West stagger
+    "right_then_down": {
+        "dir_u": -1,
+        "dir_v": -1,
+        "North-East": {"dux": 0, "dvy": 0},
+        "North-West": {"dux": +1, "dvy": 0},
+    },
+    # left_then_down is active in South-West and South-East stagger
+    "left_then_down": {
+        "dir_u": -1,
+        "dir_v": +1,
+        "South-West": {"dux": 0, "dvy": +1},
+        "South-East": {"dux": -1, "dvy": +1},
+    },
+}
+
+inactive_corners = {
+    # up_then_right is inactive in South-West and South-East stagger
+    "up_then_right": {
+        "South-West": {"dux": +1, "dvy": 0},
+        "South-East": {"dux": 0, "dvy": 0},
+    },
+    # up_then_left is inactive in North-East and North-West stagger
+    "up_then_left": {
+        "North-East": {"dux": -1, "dvy": -1},
+        "North-West": {"dux": 0, "dvy": -1},
+    },
+    # down_then_right is inactive in North-East and North-West stagger
+    "down_then_right": {
+        "North-East": {"dux": 0, "dvy": 0},
+        "North-West": {"dux": +1, "dvy": 0},
+    },
+    # down_then_left is inactive in South-West and South-East stagger
+    "down_then_left": {
+        "South-West": {"dux": 0, "dvy": 0},
+        "South-East": {"dux": -1, "dvy": +1},
+    },
+    # right_then_up is inactive in North-East and North-West stagger
+    "right_then_up": {
+        "North-East": {"dux": -1, "dvy": 0},
+        "North-West": {"dux": 0, "dvy": 0},
+    },
+    # left_then_up is inactive in South-West and South-East stagger
+    "left_then_up": {
+        "South-West": {"dux": +1, "dvy": +1},
+        "South-East": {"dux": 0, "dvy": +1},
+    },
+    # right_then_down is inactive in South-West and South-East stagger
+    "right_then_down": {
+        "South-West": {"dux": 0, "dvy": 0},
+        "South-East": {"dux": -1, "dvy": 0},
+    },
+    # left_then_down is inactive in North-East and North-West stagger
+    "left_then_down": {
+        "North-East": {"dux": 0, "dvy": -1},
+        "North-West": {"dux": +1, "dvy": -1},
+    },
+}
+
+
+def get_corner(Tx0, Ty0, Tx1, Ty1, Tx2, Ty2):
+    # up/down then left/right
+    if Tx0 == Tx1 and Ty1 == Ty2:
+        vertical, direction_info = find_y_direction(Ty0, Ty1)
+        horizontal, direction_info = find_x_direction(Tx1, Tx2)
+        return f"{vertical}_then_{horizontal}"
+    # left/right then up/down (corner)
+    elif Ty0 == Ty1 and Tx1 == Tx2:
+        horizontal, direction_info = find_x_direction(Tx0, Tx1)
+        vertical, direction_info = find_y_direction(Ty1, Ty2)
+        return f"{horizontal}_then_{vertical}"
+
+    return None
+
+
+def get_uv_indices(ti, strait, coords, Arakawa_grid, side_u, side_v):
+
+    indices = get_tx_ty_indices(ti, strait, coords)
+
+    new_columns = [
+        "ux",
+        "uy",
+        "vx",
+        "vy",
+        "lat",
+        "lon",
+        "dir_u",
+        "dir_v",
+        "dist_x",
+        "dist_y",
+    ]
+    indices = indices.reindex(columns=indices.columns.tolist() + new_columns)
+    indices.insert(8, "u_v", "")
+
+    indices = indices.reset_index(drop=True)
+
+    for i in range(len(indices)):
+        # print(i)
+        Tx1 = indices.Tx.loc[i]
+        Ty1 = indices.Ty.loc[i]
+        lat1 = ti.sel(x=Tx1, y=Ty1).lat.item()
+        lon1 = ti.sel(x=Tx1, y=Ty1).lon.item()
+
+        # set the ux, uy, vx and vy, change them if needed
+        ux1 = Tx1
+        uy1 = Ty1
+        vx1 = Tx1
+        vy1 = Ty1
+
+        # For the first point in the transect only
+        # TODO this section needs an Arakawa A branch
+        if i == 0 or i == len(indices) - 1:
+            if i == 0:
+
+                Tx_from = Tx1
+                Ty_from = Ty1
+                Tx_to = indices.Tx.loc[i + 1]
+                Ty_to = indices.Ty.loc[i + 1]
+
+                lat_from = lat1
+                lon_from = lon1
+                lat_to = ti.sel(x=Tx_to, y=Ty_to).lat.item()
+                lon_to = ti.sel(x=Tx_to, y=Ty_to).lon.item()
+
+            # For the final point in the transect only
+            elif i == len(indices) - 1:
+
+                Tx_from = indices.Tx.loc[i - 1]
+                Ty_from = indices.Ty.loc[i - 1]
+                Tx_to = Tx1
+                Ty_to = Ty1
+
+                lat_from = ti.sel(x=Tx_from, y=Ty_from).lat.item()
+                lon_from = ti.sel(x=Tx_from, y=Ty_from).lon.item()
+                lat_to = lat1
+                lon_to = lon1
+
+            # TODO something with these distances
+            dist_x = distance(lat_from, lon_from, lat_to, lon_to) / 2
+            dist_y = distance(lat_from, lon_from, lat_to, lon_to) / 2
+
+            direction, direction_info = find_direction(Tx_from, Ty_from, Tx_to, Ty_to)
+
+            if direction in ["up", "down"]:
+                dist_x = 0
+                vy1 = Ty1
+                ux1 = Tx1 + direction_info[side_u]["dux"]
+
+            elif direction in ["left", "right"]:
+                dist_y = 0
+                vy1 = Ty1 + direction_info[side_v]["dvy"]
+                ux1 = Tx1
+
+            u_v = direction_info["u_v"]
+            dir_v = direction_info["dir_v"]
+            dir_u = direction_info["dir_u"]
+
+            uy1 = Ty1
+            vx1 = Tx1
+
+        # For all other points in the transect after the first one
+        else:
+            (ux1, uy1, vx1, vy1, u_v, dir_u, dir_v, dist_x, dist_y) = (
+                get_uv_indices_Arakawa_A_B_or_C(
+                    Arakawa_grid, side_u, side_v, indices, i, Tx1, Ty1, lat1, lon1, ti
+                )
+            )
+
+        indices.loc[i] = [
+            Tx1,
+            Ty1,
+            ux1,
+            uy1,
+            vx1,
+            vy1,
+            lat1,
+            lon1,
+            u_v,
+            dir_u,
+            dir_v,
+            dist_x,
+            dist_y,
+        ]
+
+    indices[["ux", "uy", "vx", "vy", "dir_u", "dir_v"]] = indices[
+        ["ux", "uy", "vx", "vy", "dir_u", "dir_v"]
+    ].astype(int)
+
+    # if first and last point of indices are the same:
+    if (indices.iloc[0] == indices.iloc[-1]).all():
+        indices = indices.drop(indices.tail(1).index).copy()
+
+    # drop the first index
+    # indices = indices.drop(indices.head(1).index).reset_index(drop=True)
+
+    indices_dict = {col: indices[col].to_numpy() for col in indices.columns}
+
+    return indices, indices_dict
+
+
+def get_tx_ty_indices(ti, strait, coords, res=0.1):
+    """
+    Obtain the T indices of the cells located on any lat-lon stransect
+    Helper functions:
+        def_latlons
+        select_first_last_point
+        select_next_points
+    """
+
+    # get the resolution and the latitudes and longitudes
+    lat, lon = def_latlons(strait, coords, res=res)
+
+    # create a new empty dataset to store the indices in
+    indices = pd.DataFrame(columns=["Tx", "Ty"], index=range(len(lon)))
+
+    # select the first, last and next x and y indices of the cells crossed by the
+    # transect
+    for i in range(len(lon)):
+        # for the first cell
+        if i == 0:
+            x_1, y_1 = select_first_last_point(lat[0], lon[0], ti)
+            indices.loc[i] = [x_1, y_1]
+        # for the last cell
+        elif i == len(lon) - 1:
+            x_1, y_1 = select_first_last_point(lat[-1], lon[-1], ti)
+
+            # check if the last point connects to the previous point
+            x_0, y_0 = indices.loc[i - 1]
+
+            if abs(x_1 - x_0) == 1 and abs(y_1 - y_0) == 1:
+                hor_neighbor = ti.sel(x=x_1 - (x_1 - x_0), y=y_1)
+                vert_neighbor = ti.sel(x=x_1, y=y_1 - ((y_1 - y_0)))
+
+                d_hor = distance(lat[i], lon[i], hor_neighbor.lat, hor_neighbor.lon)
+                d_vert = distance(lat[i], lon[i], vert_neighbor.lat, vert_neighbor.lon)
+
+                if d_hor < d_vert:
+                    x_add = int(hor_neighbor.x.item())
+                    y_add = int(hor_neighbor.y.item())
+                else:
+                    x_add = int(vert_neighbor.x.item())
+                    y_add = int(vert_neighbor.y.item())
+                indices.loc[i] = [x_add, y_add]
+                indices.loc[i + 1] = [x_1, y_1]
+            else:
+                indices.loc[i] = [x_1, y_1]
+
+        # for any other cell
+        else:
+            x_2, y_2 = select_next_points(ti, x_1, y_1, lat[i], lon[i])
+
+            # If the transect is crossing the boundaries of the dataset
+            if x_2 == len(ti.x) - 1:
+                print("circle")
+                x_2 = 0
+            elif y_2 == len(ti.y) - 1 and y_1 == len(ti.y) - 1:
+                warnings.warn(
+                    "Attention: Strait crossing the northern boundary -"
+                    + " make sure correct indices are chosen!"
+                )
+                y_2 = len(ti.y) - 1
+                x_2 = len(ti.x) - 1 - indices.iloc[i - 1, 0]
+            indices.loc[i] = [x_2, y_2]
+            x_1 = x_2
+            y_1 = y_2
+
+    # remove consecutive duplicates:
+    indices = (
+        indices[["Tx", "Ty"]]
+        .loc[(indices[["Tx", "Ty"]].shift() != indices[["Tx", "Ty"]]).any(axis=1)]
+        .reset_index(drop=True)
+    )
+
+    # deal with a closed loop in the transect
+    # find duplicates
+    duplicates = indices[["Tx", "Ty"]][indices[["Tx", "Ty"]].duplicated(keep=False)]
+    if len(duplicates) > 0:
+        for txty, group in duplicates.groupby(["Tx", "Ty"]):
+            indices_to_drop = []
+            original_index = group.index[0]
+            duplicate_index = group.index[1]
+
+            # loop is shorter than half the transect
+            if duplicate_index - original_index <= len(indices) / 2:
+                indices_to_drop = list(range(original_index + 1, duplicate_index))
+
+            elif duplicate_index - original_index > len(indices) / 2:
+                if (original_index == 0) & (duplicate_index == len(indices)):
+                    print("keep first and last index")
+                else:
+                    indices_to_drop = list(range(duplicate_index + 1, len(indices)))
+                    indices_to_drop.extend(list(range(original_index)))
+
+            indices = indices.drop(indices_to_drop)
+
+    # check for consecutive duplicates again to make sure the middle cell isn't
+    # included twice
+    indices = (
+        indices[["Tx", "Ty"]]
+        .loc[(indices[["Tx", "Ty"]].shift() != indices[["Tx", "Ty"]]).any(axis=1)]
+        .reset_index(drop=True)
+    )
+
+    assert indices.shape[0] > 1, (
+        "Transect contains only a single grid cell, so flow direction is undefined"
+        + " - try making it longer."
+    )
+
+    return indices
 
 
 def select_first_last_point(lat_start, lon_start, dataset):
@@ -21,7 +468,7 @@ def select_first_last_point(lat_start, lon_start, dataset):
     delta = 1
 
     # filter the dataset based on the selection window
-    filtered = dataset.where(
+    selection = dataset.where(
         (dataset.lat > (lat_start - delta))
         & (dataset.lat < (lat_start + delta))
         & (dataset.lon > (lon_start - delta))
@@ -30,23 +477,24 @@ def select_first_last_point(lat_start, lon_start, dataset):
     )
 
     # use the distance function to calculate distances
-    dist = distance(lat_start, lon_start, filtered.lat, filtered.lon)
+    dist = distance(lat_start, lon_start, selection.lat, selection.lon)
 
     if np.all(np.isnan(dist)):
         print("selection window doesn’t contain any valid points")
         return None, None
 
-    # array of [y_pos, x_pos] pairs
-    tied_positions = np.argwhere((dist == np.nanmin(dist)).values)
+    # array of the positions of the smallest distances
+    min_positions = np.argwhere((dist == np.nanmin(dist)).values)
 
-    # Map back to original x/y coordinate values
-    candidates = [
-        (int(filtered.x.values[x_pos]), int(filtered.y.values[y_pos]))
-        for y_pos, x_pos in tied_positions
-    ]
+    # array of the x and y of the smalles distances
+    min_xy = []
+    for y_pos, x_pos in min_positions:
+        x = selection.x.values[x_pos]
+        y = selection.y.values[y_pos]
+        min_xy.append((x, y))
 
-    # if two cells have the minimum distance, select candidate with the smallest (x,y)
-    return min(candidates)
+    # if multiple cells have the minimum distance, select smallest (x,y)
+    return min(min_xy)
 
 
 def select_next_points(Tdataset, x_1, y_1, lat_2, lon_2):
@@ -110,478 +558,106 @@ def select_next_points(Tdataset, x_1, y_1, lat_2, lon_2):
     return movement_map[min(distances, key=distances.get)]
 
 
-def get_uv_indices(ti, strait, coords, Arakawa_grid, res=0.1):
+def get_uv_indices_Arakawa_A_B_or_C(
+    Arakawa_grid, side_u, side_v, indices, i, Tx1, Ty1, lat1, lon1, ti
+):
     # u_transport, v_transport,
-    """
-    Run the functions check_res(), def_indices(), select_first_point(),
-    select_next_points()
+    Tx0 = indices.Tx.loc[i - 1]
+    Ty0 = indices.Ty.loc[i - 1]
+    Tx2 = indices.Tx.loc[i + 1]
+    Ty2 = indices.Ty.loc[i + 1]
+    lat0 = ti.sel(x=Tx0, y=Ty0).lat.item()
+    lon0 = ti.sel(x=Tx0, y=Ty0).lon.item()
+    lat2 = ti.sel(x=Tx2, y=Ty2).lat.item()
+    lon2 = ti.sel(x=Tx2, y=Ty2).lon.item()
 
-    """
+    # defaults
+    ux1 = Tx1
+    uy1 = Ty1
+    vx1 = Tx1
+    vy1 = Ty1
+    u_v = ""
+    dir_u = 0
+    dir_v = 0
+    dist_x = 0
+    dist_y = 0
 
-    # get the resolution and the latitudes and longitudes
-    lat, lon = def_latlons(strait, coords, res=res)
+    if Arakawa_grid == "Arakawa-A":
+        return (ux1, uy1, vx1, vy1, u_v, dir_u, dir_v, dist_x, dist_y)
 
-    # create a new empty dataset to store the indices in
-    indices = pd.DataFrame(columns=["Tx", "Ty"], index=range(len(lon)))
+    elif Arakawa_grid in ["Arakawa-B", "Arakawa-C"]:
 
-    # select the first, last and next x and y indices of the cells crossed by the
-    # transect
-    for i in range(len(lon)):
-        # for the first cell
-        if i == 0:
-            x_1, y_1 = select_first_last_point(lat[0], lon[0], ti)
-            indices.loc[i] = [x_1, y_1]
-        # for the last cell
-        elif i == len(lon) - 1:
-            x_1, y_1 = select_first_last_point(lat[-1], lon[-1], ti)
-            indices.loc[i] = [x_1, y_1]
-        # for any other cell
-        else:
-            x_2, y_2 = select_next_points(ti, x_1, y_1, lat[i], lon[i])
+        corner = get_corner(Tx0, Ty0, Tx1, Ty1, Tx2, Ty2)
 
-            # If the transect is crossing the boundaries of the dataset
-            if x_2 == len(ti.x) - 1:
-                print("circle")
-                x_2 = 0
-            elif y_2 == len(ti.y) - 1 and y_1 == len(ti.y) - 1:
-                warnings.warn(
-                    "Attention: Strait crossing the northern boundary -"
-                    + " make sure correct indices are chosen!"
-                )
-                y_2 = len(ti.y) - 1
-                x_2 = len(ti.x) - 1 - indices.iloc[i - 1, 0]
-            indices.loc[i] = [x_2, y_2]
-            x_1 = x_2
-            y_1 = y_2
+        if corner is not None:
 
-    # remove consecutive duplicates:
-    indices = (
-        indices[["Tx", "Ty"]]
-        .loc[(indices[["Tx", "Ty"]].shift() != indices[["Tx", "Ty"]]).any(axis=1)]
-        .reset_index(drop=True)
-    )
-
-    # deal with a closed loop in the transect
-    # find duplicates
-    duplicates = indices[["Tx", "Ty"]][indices[["Tx", "Ty"]].duplicated(keep=False)]
-    if len(duplicates) > 0:
-        for txty, group in duplicates.groupby(["Tx", "Ty"]):
-            indices_to_drop = []
-            original_index = group.index[0]
-            duplicate_index = group.index[1]
-
-            # loop is shorter than half the transect
-            if duplicate_index - original_index <= len(indices) / 2:
-                indices_to_drop = list(range(original_index + 1, duplicate_index))
-
-            elif duplicate_index - original_index > len(indices) / 2:
-                if (original_index == 0) & (duplicate_index == len(indices)):
-                    print("keep first and last index")
-                else:
-                    indices_to_drop = list(range(duplicate_index + 1, len(indices)))
-                    indices_to_drop.extend(list(range(original_index)))
-
-            indices = indices.drop(indices_to_drop)
-
-    # check for consecutive duplicates again to make sure the middle cell isn't
-    # included twice
-    indices = (
-        indices[["Tx", "Ty"]]
-        .loc[(indices[["Tx", "Ty"]].shift() != indices[["Tx", "Ty"]]).any(axis=1)]
-        .reset_index(drop=True)
-    )
-
-    # remove detours: three consecutive cells forming a U shape
-    changed = True
-    while changed:
-        changed = False
-        for i in range(len(indices) - 3):
-            Tx0, Ty0 = indices[["Tx", "Ty"]].iloc[i]
-            Tx1, Ty1 = indices[["Tx", "Ty"]].iloc[i + 1]
-            Tx2, Ty2 = indices[["Tx", "Ty"]].iloc[i + 2]
-            Tx3, Ty3 = indices[["Tx", "Ty"]].iloc[i + 3]
-            if (Tx1 == Tx0) and (Ty2 == Ty1) and (Tx3 == Tx2) and (Ty3 == Ty0):
-                indices = indices.drop(indices.index[[i + 1, i + 2]]).reset_index(
-                    drop=True
-                )
-                changed = True
-                break
-            if (Ty1 == Ty0) and (Tx2 == Tx1) and (Ty3 == Ty2) and (Tx3 == Tx0):
-                indices = indices.drop(indices.index[[i + 1, i + 2]]).reset_index(
-                    drop=True
-                )
-                changed = True
-                break
-
-    assert indices.shape[0] > 1, (
-        "Transect contains only a single grid cell, so flow direction is undefined"
-        + " - try making it longer."
-    )
-    # allocting if a u point or a v point are taken:
-    indices["ux"] = np.nan
-    indices["uy"] = np.nan
-    indices["vx"] = np.nan
-    indices["vy"] = np.nan
-    indices["lat"] = np.nan
-    indices["lon"] = np.nan
-    indices["u_v"] = ""
-    indices["dir_u"] = np.nan
-    indices["dir_v"] = np.nan
-    indices["dist_x"] = np.nan
-    indices["dist_y"] = np.nan
-    indices = indices.reset_index(drop=True)
-
-    for i in range(len(indices)):
-        Tx1 = indices.Tx.loc[i]
-        Ty1 = indices.Ty.loc[i]
-        lat1 = ti.sel(x=Tx1, y=Ty1).lat.item()
-        lon1 = ti.sel(x=Tx1, y=Ty1).lon.item()
-
-        # set the ux, uy, vx and vy, change them if needed
-        ux1 = Tx1
-        uy1 = Ty1
-        vx1 = Tx1
-        vy1 = Ty1
-
-        # For the first point in the transect only
-        # TODO this section needs an Arakawa A branch
-        if i == 0:
-
-            Tx2 = indices.Tx.loc[i + 1]
-            Ty2 = indices.Ty.loc[i + 1]
-            lat2 = ti.sel(x=Tx2, y=Ty2).lat.item()
-            lon2 = ti.sel(x=Tx2, y=Ty2).lon.item()
-            # second cell below or above first cell
-            if Tx2 == Tx1:  # pure u segment
-                # transect is over y-axis | so use x-velocity -> (uo)
-                u_v = "u"
-                dist_x = 0
-                dist_y = distance(lat1, lon1, lat2, lon2)
-                # ^ for the first cell, we don't have a previous cell, so we assume
-                #   distance to the next cell centre corresponds to the edge length
-                if Ty2 > Ty1:
-                    # increase in y, so transect direction is upwards, so to get uo
-                    # to the right of the transect: uo
-                    dir_u = 1
-                    dir_v = 0
-                    ux1 = Tx1 - 1  # left face of cell in x-direction
-                    uy1 = Ty1
-                elif Ty2 < Ty1:
-                    # decrease in y, so transect direction is downwards, uo is directed
-                    # to the right of the transect: -uo
-                    dir_u = -1
-                    dir_v = 0
-                    ux1 = Tx1
-                    uy1 = Ty1
-            # second cell left or right from first cell
-            elif Ty2 == Ty1:  # pure v segment
-                # transect is over x-axis - so use y-velocity ^ (vo)
-                u_v = "v"
+            if (Tx0 == Tx1) & (Ty1 == Ty2):  # up/down then left/right
                 dist_x = distance(lat1, lon1, lat2, lon2)
-                dist_y = 0
-                # ^ for the first cell, we don't have a previous cell, so we assume
-                #   distance to the next cell centre corresponds to the edge length
-                if Tx2 > Tx1:
-                    # increase in x, so transect is towards the right, vo is directed
-                    # to the right of the transect (downwards): -vo
-                    dir_u = 0
-                    dir_v = -1
-                    vx1 = Tx1
-                    vy1 = Ty1
-                elif Tx2 < Tx1:
-                    # decrease in x, so transect is towards the right, so to get vo
-                    # to the right (upwards) of the transect: vo
-                    dir_u = 0
-                    dir_v = 1
-                    vx1 = Tx1
-                    vy1 = Ty1 - 1
-        # For the final point in the transect only
-        elif i == len(indices) - 1:
-            Tx0 = indices.Tx.loc[i - 1]
-            Ty0 = indices.Ty.loc[i - 1]
-            lat0 = ti.sel(x=Tx0, y=Ty0).lat.item()
-            lon0 = ti.sel(x=Tx0, y=Ty0).lon.item()
-            # penultimate cell below or above final cell
-            if Tx0 == Tx1:
-                # transect is over y-axis | so use x-velocity -> (uo)
-                u_v = "u"
-                dist_x = 0
                 dist_y = distance(lat0, lon0, lat1, lon1)
-                if Ty1 > Ty0:
-                    # increase in y, so transect direction is upwards, so to get uo
-                    # to the right of the transect: uo
-                    dir_u = 1
-                    dir_v = 0
-                    ux1 = Tx1 - 1  # left face of cell in x-direction
-                    uy1 = Ty1
-                elif Ty1 < Ty0:
-                    # decrease in y, so transect direction is downwards, uo is directed
-                    # to the right of the transect: -uo
-                    dir_u = -1
-                    dir_v = 0
-                    ux1 = Tx1
-                    uy1 = Ty1
-            # penultimate cell left or right from final cell
-            elif Ty1 == Ty0:
-                # transect is over x-axis - so use y-velocity ^ (vo)
-                u_v = "v"
+            elif (Ty0 == Ty1) & (Tx1 == Tx2):  # left/right then up/down (corner)
                 dist_x = distance(lat0, lon0, lat1, lon1)
-                dist_y = 0
-                if Tx1 > Tx0:
-                    # increase in x, so transect is towards the right, vo is directed
-                    # to the right of the transect (downwards): -vo
-                    dir_u = 0
-                    dir_v = -1
-                    vx1 = Tx1
-                    vy1 = Ty1
-                elif Tx1 < Tx0:
-                    # decrease in x, so transect is towards the right, so to get vo
-                    # to the right (upwards) of the transect: vo
-                    dir_u = 0
-                    dir_v = 1
-                    vx1 = Tx1
-                    vy1 = Ty1 - 1  # bottom face of cell in y-direction
-        # For all other points in the transect after the first one
+                dist_y = distance(lat1, lon1, lat2, lon2)
+
+            stagger = f"{side_v}-{side_u}"
+
+            if stagger in active_corners[corner]:
+                u_v = "uv"
+                dir_u = active_corners[corner]["dir_u"]
+                dir_v = active_corners[corner]["dir_v"]
+                ux1 = Tx1 + active_corners[corner][stagger]["dux"]
+                uy1 = Ty1
+                vx1 = Tx1
+                vy1 = Ty1 + active_corners[corner][stagger]["dvy"]
+
+            elif stagger in inactive_corners[corner]:
+                u_v = ""
+                dir_u = 0
+                dir_v = 0
+                ux1 = Tx1 + inactive_corners[corner][stagger]["dux"]
+                uy1 = Ty1
+                vx1 = Tx1
+                vy1 = Ty1 + inactive_corners[corner][stagger]["dvy"]
+            else:
+                print("something goes wrong in the corner selection")
+
         else:
-            if Arakawa_grid == "Arakawa-A":
-                (ux1, uy1, vx1, vy1, u_v, dir_u, dir_v, dist_x, dist_y) = (
-                    get_uv_indices_Arakawa_A(indices, i, Tx1, Ty1, lat1, lon1, ti)
-                )
-            elif Arakawa_grid in ["Arakawa-B", "Arakawa-C"]:
-                (ux1, uy1, vx1, vy1, u_v, dir_u, dir_v, dist_x, dist_y) = (
-                    get_uv_indices_Arakawa_B_or_C(indices, i, Tx1, Ty1, lat1, lon1, ti)
-                )
+            Tx_from = Tx0
+            Ty_from = Ty0
+            Tx_to = Tx2
+            Ty_to = Ty2
 
-        indices.loc[i] = [
-            Tx1,
-            Ty1,
-            ux1,
-            uy1,
-            vx1,
-            vy1,
-            lat1,
-            lon1,
-            u_v,
-            dir_u,
-            dir_v,
-            dist_x,
-            dist_y,
-        ]
+            lat_from = lat0
+            lon_from = lon0
+            lat_to = lat2
+            lon_to = lon2
 
-    indices[["ux", "uy", "vx", "vy", "dir_u", "dir_v"]] = indices[
-        ["ux", "uy", "vx", "vy", "dir_u", "dir_v"]
-    ].astype(int)
+            # TODO something with these distances
+            dist_x = distance(lat_from, lon_from, lat_to, lon_to) / 2
+            dist_y = distance(lat_from, lon_from, lat_to, lon_to) / 2
 
-    # if first and last point of indices are the same:
-    if (indices.iloc[0] == indices.iloc[-1]).all():
-        indices = indices.drop(indices.tail(1).index).copy()
+            direction, direction_info = find_direction(Tx_from, Ty_from, Tx_to, Ty_to)
 
-    # drop the first index
-    # indices = indices.drop(indices.head(1).index).reset_index(drop=True)
+            if direction in ["up", "down"]:
+                dist_x = 0
+                vy1 = Ty1
+                ux1 = Tx1 + direction_info[side_u]["dux"]
 
-    indices_dict = {col: indices[col].to_numpy() for col in indices.columns}
+            elif direction in ["left", "right"]:
+                dist_y = 0
+                vy1 = Ty1 + direction_info[side_v]["dvy"]
+                ux1 = Tx1
 
-    return indices, indices_dict
+            u_v = direction_info["u_v"]
+            dir_v = direction_info["dir_v"]
+            dir_u = direction_info["dir_u"]
 
-
-def get_uv_indices_Arakawa_A(indices, i, Tx1, Ty1, lat1, lon1, Tdataset):
-    Tx0 = indices.Tx.loc[i - 1]
-    Ty0 = indices.Ty.loc[i - 1]
-    Tx2 = indices.Tx.loc[i + 1]
-    Ty2 = indices.Ty.loc[i + 1]
-    lat0 = Tdataset.sel(x=Tx0, y=Ty0).lat.item()
-    lon0 = Tdataset.sel(x=Tx0, y=Ty0).lon.item()
-    lat2 = Tdataset.sel(x=Tx2, y=Ty2).lat.item()
-    lon2 = Tdataset.sel(x=Tx2, y=Ty2).lon.item()
-
-    if (Tx0 == Tx1) & (Ty1 == Ty2):  # up/down then left/right
-        dist_x = distance(lat1, lon1, lat2, lon2)
-        dist_y = distance(lat0, lon0, lat1, lon1)
-        if (Ty0 < Ty1) & (Tx1 < Tx2):  # up then right
-            u_v = ""
-            dir_u = 0
-            dir_v = 0
-        elif (Ty0 < Ty1) & (Tx1 > Tx2):  # up then left
-            u_v = "uv"
-            dir_u = 1
-            dir_v = 1
-        elif (Ty0 > Ty1) & (Tx1 < Tx2):  # down then right
-            u_v = "uv"
-            dir_u = -1
-            dir_v = -1
-        elif (Ty0 > Ty1) & (Tx1 > Tx2):  # down then left
-            u_v = ""
-            dir_u = 0
-            dir_v = 0
-    elif (Ty0 == Ty1) & (Tx1 == Tx2):  # left/right then up/down
-        dist_x = distance(lat0, lon0, lat1, lon1)
-        dist_y = distance(lat1, lon1, lat2, lon2)
-        if (Tx0 < Tx1) & (Ty1 < Ty2):  # right then up
-            u_v = "uv"
-            dir_u = 1
-            dir_v = -1
-        elif (Tx0 > Tx1) & (Ty1 < Ty2):  # left then up
-            u_v = ""
-            dir_u = 0
-            dir_v = 0
-        elif (Tx0 < Tx1) & (Ty1 > Ty2):  # right then down
-            u_v = ""
-            dir_u = 0
-            dir_v = 0
-        elif (Tx0 > Tx1) & (Ty1 > Ty2):  # left then down
-            u_v = "uv"
-            dir_u = -1
-            dir_v = 1
-    elif Tx0 == Tx1 == Tx2:  # up/down then up/down
-        dist_x = 0
-        dist_y = distance(lat0, lon0, lat2, lon2) / 2
-        u_v = "u"
-        if Ty0 < Ty2:  # up then up
-            dir_u = 1
-            dir_v = 0
-        # case ↓
-        elif Ty0 > Ty2:  # down then down
-            dir_u = -1
-            dir_v = 0
-    elif Ty0 == Ty1 == Ty2:  # left/right then left/right
-        dist_x = distance(lat0, lon0, lat2, lon2) / 2
-        dist_y = 0
-        u_v = "v"
-        if Tx0 < Tx2:  # right then right
-            dir_u = 0
-            dir_v = -1
-        if Tx0 > Tx2:  # left then left
-            dir_u = 0
-            dir_v = 1
-
-    # in Arakawa A, the tracer, u and v have the same xy coordinates
-    ux1 = Tx1
-    uy1 = Ty1
-    vx1 = Tx1
-    vy1 = Ty1
-
-    return (ux1, uy1, vx1, vy1, u_v, dir_u, dir_v, dist_x, dist_y)
-
-
-def get_uv_indices_Arakawa_B_or_C(indices, i, Tx1, Ty1, lat1, lon1, Tdataset):
-    # u_transport, v_transport,
-    Tx0 = indices.Tx.loc[i - 1]
-    Ty0 = indices.Ty.loc[i - 1]
-    Tx2 = indices.Tx.loc[i + 1]
-    Ty2 = indices.Ty.loc[i + 1]
-    lat0 = Tdataset.sel(x=Tx0, y=Ty0).lat.item()
-    lon0 = Tdataset.sel(x=Tx0, y=Ty0).lon.item()
-    lat2 = Tdataset.sel(x=Tx2, y=Ty2).lat.item()
-    lon2 = Tdataset.sel(x=Tx2, y=Ty2).lon.item()
-
-    # start out with ux, uy, vx and vy having the same values as Tx and Ty,
-    # replacing them if necessary.
-    ux1 = Tx1
-    uy1 = Ty1
-    vx1 = Tx1
-    vy1 = Ty1
-
-    if (Tx0 == Tx1) & (Ty1 == Ty2):  # up/down then left/right
-        dist_x = distance(lat1, lon1, lat2, lon2)
-        dist_y = distance(lat0, lon0, lat1, lon1)
-        if (Ty0 < Ty1) & (Tx1 < Tx2):  # up then right
-            u_v = "uv"  # TODO changed as a test
-            dir_u = 1
-            dir_v = -1
-            ux1 = Tx1 - 1
             uy1 = Ty1
             vx1 = Tx1
-            vy1 = Ty1
-        elif (Ty0 < Ty1) & (Tx1 > Tx2):  # up then left
-            u_v = ""  # "uv"
-            dir_u = 0  # 1
-            dir_v = 0  # 1
-            # ux1 = Tx1 - 1  # left face of the cell in x-direction
-            # uy1 = Ty1
-            # vx1 = Tx1
-            # vy1 = Ty1 - 1  # bottom face of the cell in y-direction
-        elif (Ty0 > Ty1) & (Tx1 < Tx2):  # down then right
-            u_v = ""  # "uv"
-            dir_u = 0  # -1
-            dir_v = 0  # -1
-            # ux1 = Tx1
-            # uy1 = Ty1
-            # vx1 = Tx1
-            # vy1 = Ty1
-        elif (Ty0 > Ty1) & (Tx1 > Tx2):  # down then left
-            u_v = "uv"  # TODO changed as a test
-            dir_u = -1
-            dir_v = 1
-            ux1 = Tx1
-            uy1 = Ty1
-            vx1 = Tx1
-            vy1 = Ty1 - 1
-    elif (Ty0 == Ty1) & (Tx1 == Tx2):  # left/right then up/down (corner)
-        dist_x = distance(lat0, lon0, lat1, lon1)
-        dist_y = distance(lat1, lon1, lat2, lon2)
-        if (Tx0 < Tx1) & (Ty1 < Ty2):  # right then up
-            u_v = ""  # "uv"
-            dir_u = 0  # 1
-            dir_v = 0  # -1
-            # ux1 = Tx1 - 1  # left face of the cell in x-direction
-            # uy1 = Ty1
-            # vx1 = Tx1
-            # vy1 = Ty1
-        elif (Tx0 > Tx1) & (Ty1 < Ty2):  # left then up
-            u_v = "uv"  # TODO changed to test
-            dir_u = 1
-            dir_v = 1
-            ux1 = Tx1 - 1
-            uy1 = Ty1
-            vx1 = Tx1
-            vy1 = Ty1 - 1
-        elif (Tx0 < Tx1) & (Ty1 > Ty2):  # right then down
-            u_v = "uv"  # TODO changed to test
-            dir_u = -1
-            dir_v = -1
-            ux1 = Tx1
-            uy1 = Ty1
-            vx1 = Tx1
-            vy1 = Ty1
-        elif (Tx0 > Tx1) & (Ty1 > Ty2):  # left then down
-            u_v = ""  # "uv"
-            dir_u = 0  # -1
-            dir_v = 0  # 1
-            # ux1 = Tx1
-            # uy1 = Ty1
-            # vx1 = Tx1
-            # vy1 = Ty1 - 1  # bottom face of the cell in y-direction
-    elif Tx0 == Tx1 == Tx2:  # up/down then up/down (pure u segment)
-        dist_x = 0
-        dist_y = distance(lat0, lon0, lat2, lon2) / 2
-        u_v = "u"
-        if Ty0 < Ty2:  # up then up
-            dir_u = 1
-            dir_v = 0
-            ux1 = Tx1 - 1  # left face of the cell in x-direction
-            uy1 = Ty1
-        # case ↓
-        elif Ty0 > Ty2:  # down then down
-            dir_u = -1
-            dir_v = 0
-            ux1 = Tx1
-            uy1 = Ty1
-    elif Ty0 == Ty1 == Ty2:  # left/right then left/right (pure v segment)
-        dist_x = distance(lat0, lon0, lat2, lon2) / 2
-        dist_y = 0
-        u_v = "v"
-        if Tx0 < Tx2:  # right then right
-            dir_u = 0
-            dir_v = -1
-            vx1 = Tx1
-            vy1 = Ty1
-        if Tx0 > Tx2:  # left then left
-            dir_u = 0
-            dir_v = 1
-            vx1 = Tx1
-            vy1 = Ty1 - 1  # bottom face of cell in y-direction
 
-    return (ux1, uy1, vx1, vy1, u_v, dir_u, dir_v, dist_x, dist_y)
+        return (ux1, uy1, vx1, vy1, u_v, dir_u, dir_v, dist_x, dist_y)
+
+    else:
+        raise ValueError(f"{Arakawa_grid} unknown")
 
 
 def gridselection_plot(
@@ -590,12 +666,12 @@ def gridselection_plot(
     indices,
     model,
     strait,
-    file_u,
-    file_v,
+    u_sub,
+    v_sub,
     u_transports,
     v_transports,
     lev=False,
-    time=False,
+    select_time=False,
     box_bounds=None,
 ):
 
@@ -611,8 +687,8 @@ def gridselection_plot(
             if "lev" in ds.coords:
                 ds = ds.sum("lev")
 
-        if time:
-            ds = ds.isel(time=time)
+        if select_time:
+            ds = ds.isel(time=select_time)
         else:
             if "time" in ds.coords:
                 ds = ds.mean(dim="time")
@@ -620,6 +696,9 @@ def gridselection_plot(
         return ds
 
     ds_sub = select_data(plotting_ds).sel(x=slice(*x_pad), y=slice(*y_pad))
+
+    cmap = mpl.colors.ListedColormap(mpl.colormaps["Greys"](np.linspace(0, 0.8, 256)))
+    cmap.set_bad("black")
 
     # including gridcell boundaries
     im = ax.pcolormesh(
@@ -630,23 +709,8 @@ def gridselection_plot(
         edgecolors="xkcd:dark grey",
         linewidth=0.3,
         zorder=2,
+        cmap=cmap,
     )
-
-    # set x markers in the cells with no data, these are the "land" cells
-    for y in ds_sub.y.values:
-        for x in ds_sub.x.values:
-            if ~(select_data(plotting_ds)[plotting_var].sel(y=y, x=x).notnull().data):
-                cell_lon = float(ds_sub.lon.sel(x=x, y=y))
-                cell_lat = float(ds_sub.lat.sel(x=x, y=y))
-                ax.scatter(
-                    cell_lon,
-                    cell_lat,
-                    c="xkcd:red",
-                    alpha=0.5,
-                    s=30,
-                    marker="x",
-                    zorder=3,
-                )
 
     # set the scale for the quivers
     if not (u_transports.isnull().all() and v_transports.isnull().all()):
@@ -658,17 +722,33 @@ def gridselection_plot(
         scale = None
 
     for i, section in indices.iterrows():
-        lon = ds_sub.lon.sel(x=section.Tx, y=section.Ty)
-        lat = ds_sub.lat.sel(x=section.Tx, y=section.Ty)
-        ax.scatter(lon, lat, c="xkcd:strawberry", s=5, zorder=6)
+        t_point = ds_sub.sel(x=section.Tx, y=section.Ty)
+        ax.scatter(t_point.lon, t_point.lat, c="xkcd:fire engine red", s=5, zorder=6)
 
         if section.u_v:
             if "u" in section.u_v:
-                u_lon = file_u.lon.sel(x=section.ux, y=section.uy)
-                u_lat = file_u.lat.sel(x=section.ux, y=section.uy)
-                # The plotting doesnt depend on Arakawa grid type
-                ax.scatter(u_lon, u_lat, c="xkcd:dark teal", s=30, marker="_", zorder=6)
-                transport_cell = select_data(u_transports).sel(cell_selection=i)
+                # for plotting the u-adge of the cell, which runs vertically trough the u-point
+                # start and endpoint are at the same y-level as v_points below and above
+                u_point = u_sub.sel(x=section.ux, y=section.uy)
+                u_lon = u_point.lon
+                u_lat = u_point.lat
+                v_upper = v_sub.sel(x=section.Tx, y=section.Ty)
+                v_lower = v_sub.sel(x=section.Tx, y=section.Ty - 1)
+
+                # half the cell height in lon and lat (for curved grids)
+                dlat = (v_upper.lat - v_lower.lat) / 2
+                dlon = (v_upper.lon - v_lower.lon) / 2
+
+                # line runs on the u face, half a cell below and half a cell above the u point
+                ax.plot(
+                    [u_lon - dlon, u_lon + dlon],
+                    [u_lat - dlat, u_lat + dlat],
+                    color="xkcd:orange",
+                    linewidth=2,
+                    zorder=6,
+                )
+
+                transport_cell = select_data(u_transports).sel(transect_segment=i)
 
                 ax.quiver(
                     u_lon,
@@ -677,16 +757,29 @@ def gridselection_plot(
                     0,
                     scale_units="xy",
                     scale=scale,
-                    color="xkcd:blue green",
-                    zorder=5,
+                    color="xkcd:bright blue",
+                    zorder=7,
                 )
 
             if "v" in section.u_v:
-                v_lon = file_v.lon.sel(x=section.vx, y=section.vy)
-                v_lat = file_v.lat.sel(x=section.vx, y=section.vy)
-                ax.scatter(v_lon, v_lat, c="xkcd:dark teal", s=30, marker="_", zorder=6)
-                transport_cell = select_data(v_transports).sel(cell_selection=i)
-                color = "xkcd:blue green"
+                v_lon = v_sub.lon.sel(x=section.vx, y=section.vy)
+                v_lat = v_sub.lat.sel(x=section.vx, y=section.vy)
+                # ax.scatter(v_lon, v_lat, c="xkcd:orange yellow", s=100, marker="_", zorder=6)
+                u_lon_east = u_sub.lon.sel(x=section.Tx, y=section.Ty)
+                u_lat_east = u_sub.lat.sel(x=section.Tx, y=section.Ty)
+                u_lon_west = u_sub.lon.sel(x=section.Tx - 1, y=section.Ty)
+                u_lat_west = u_sub.lat.sel(x=section.Tx - 1, y=section.Ty)
+
+                dlon = (u_lon_east - u_lon_west) / 2
+                dlat = (u_lat_east - u_lat_west) / 2
+                ax.plot(
+                    [v_lon - dlon, v_lon + dlon],
+                    [v_lat - dlat, v_lat + dlat],
+                    color="xkcd:orange",
+                    linewidth=2,
+                    zorder=6,
+                )
+                transport_cell = select_data(v_transports).sel(transect_segment=i)
 
                 ax.quiver(
                     v_lon,
@@ -695,13 +788,13 @@ def gridselection_plot(
                     transport_cell * section.dir_v,
                     scale_units="xy",
                     scale=scale,
-                    color=color,
-                    zorder=5,
+                    color="xkcd:bright blue",
+                    zorder=7,
                 )
 
     start_lon = ds_sub.lon.sel(x=indices.loc[0].Tx, y=indices.loc[0].Ty)
     start_lat = ds_sub.lat.sel(x=indices.loc[0].Tx, y=indices.loc[0].Ty)
-    ax.scatter(start_lon, start_lat, c="xkcd:dodger blue", s=5, zorder=6)
+    ax.scatter(start_lon, start_lat, c="xkcd:irish green", s=5, zorder=6)
     mid_lat = (ds_sub.lat.min().item() + ds_sub.lat.max().item()) / 2
     ax.set_aspect(1 / np.cos(np.radians(mid_lat)))
     ax.set_xlabel("longitude (x / u)")
