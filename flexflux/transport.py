@@ -41,8 +41,8 @@ def calc_transport(
     file_t_light = preprocess.preprocess_light(file_tracer)
 
     # check Arakawa grid and grid orientation
-    Arakawa_grid = preprocess.check_uv_convention(
-        file_u_light, file_v_light, file_t_light, t_var="dissic"
+    Arakawa_grid, stagger, side_u, side_v = preprocess.check_uv_convention(
+        file_u_light, file_v_light, file_t_light
     )
 
     # full preprocessing, including coordinate changes
@@ -50,9 +50,16 @@ def calc_transport(
     u = preprocess.preprocess_full(file_u_light)
     t = preprocess.preprocess_full(file_t_light)
 
+    ti = t.isel(lev=0, time=0)
+
     # obtain native grid indices from lat lon coordinates
     indices, indices_dict = flexflux.get_indices.get_uv_indices(
-        t.isel(lev=0, time=0), strait, coords, Arakawa_grid
+        ti,
+        strait,
+        coords,
+        Arakawa_grid,
+        side_u,
+        side_v,
     )
 
     # Create subsets of the datasets with x and y padding
@@ -82,7 +89,9 @@ def calc_transport(
         u_sub = u_sub.rolling(y=2, min_periods=1).mean()
         v_sub = v_sub.rolling(x=2, min_periods=1).mean()
 
-    print(f"\nTime taken for the first part of the function: {(time.perf_counter() - start1:.6f)} seconds")
+    print(
+        f"\nTime taken for the first part of the function: {(time.perf_counter() - start1):.6f} seconds"
+    )
 
     # create empty list and dict (for plotting only) for transports
     water_transports = []
@@ -111,7 +120,9 @@ def calc_transport(
             raise ValueError(f"Unexpected tracer units: {t_sub[tracer_var].units}")
 
         # convert tracer if needed
-        t_sub[tracer_var] = t_sub[tracer_var] * allowed_tracer_units[t_sub[tracer_var].units]
+        t_sub[tracer_var] = (
+            t_sub[tracer_var] * allowed_tracer_units[t_sub[tracer_var].units]
+        )
 
         # TODO I need to take the mean of the surrounding gridcells/ roll onto the u and v grid / something
         u_sub_tracer = (
@@ -123,7 +134,9 @@ def calc_transport(
 
         units_tracer_transport = "mol s-1"
 
-        print(f"Time taken to calculate tracer transport: {(time.perf_counter() - start2):.6f} seconds")
+        print(
+            f"Time taken to calculate tracer transport: {(time.perf_counter() - start2):.6f} seconds"
+        )
 
     # loop trough the indices and select the u_velocity and v_velocity
     start3 = time.perf_counter()
@@ -173,9 +186,11 @@ def calc_transport(
                 tracer_transports.append(v_sub_tracer.sel(x=row.ux, y=row.uy) * 0)
 
             # select the tracer concentration from Tx and Ty
-            tracer_concentrations.append(tracer.sel(x=row.Tx, y=row.Ty))
+            tracer_concentrations.append(t_sub[tracer_var].sel(x=row.Tx, y=row.Ty))
 
-    print(f"Time taken for selecting u and v: {(time.perf_counter() - start3):.6f} seconds")
+    print(
+        f"Time taken for selecting u and v: {(time.perf_counter() - start3):.6f} seconds"
+    )
 
     # make the datasets for u transport and v transport along the transect
     start4 = time.perf_counter()
@@ -202,10 +217,9 @@ def calc_transport(
 
     # make the datasets for tracer concentrations and transport along the transect
     if transport == "tracer":
-        concentrations = (
-            xr.concat(tracer_concentrations, dim="transect_segment")
-            .assign_coords({"transect_segment": range(len(tracer_concentrations))})
-        )
+        concentrations = xr.concat(
+            tracer_concentrations, dim="transect_segment"
+        ).assign_coords({"transect_segment": range(len(tracer_concentrations))})
         tracer_transport = (
             xr.concat(tracer_transports, dim="transect_segment")
             .assign_coords({"transect_segment": range(len(tracer_transports))})
@@ -222,15 +236,13 @@ def calc_transport(
     # Plotting the selected gridcells and the matching water transport
     if show_plot:
         # create the dataset for u transport along the transect
-        u_water_transports = (
-            xr.concat(transports["u_water_transport"].values(), dim="transect_segment")
-            .assign_coords({"transect_segment": range(len(indices))})
-        )
+        u_water_transports = xr.concat(
+            transports["u_water_transport"].values(), dim="transect_segment"
+        ).assign_coords({"transect_segment": range(len(indices))})
         # create the dataset for v transport along the transect
-        v_water_transports = (
-            xr.concat(transports["v_water_transport"].values(), dim="transect_segment")
-            .assign_coords({"cell_selection": range(len(indices))})
-        )
+        v_water_transports = xr.concat(
+            transports["v_water_transport"].values(), dim="transect_segment"
+        ).assign_coords({"transect_segment": range(len(indices))})
 
         # preprocess and subset depth file for plotting
         file_d_light = preprocess.preprocess_light(file_depth)
@@ -246,8 +258,8 @@ def calc_transport(
             indices=indices,
             model=model,
             strait=strait,
-            file_u=u_sub,
-            file_v=v_sub,
+            u_sub=u_sub,
+            v_sub=v_sub,
             u_transports=u_water_transports,
             v_transports=v_water_transports,
         )
@@ -259,7 +271,9 @@ def calc_transport(
         )
         indices.to_csv(f"{save_dir}{strait}_indices_{model}.csv")
 
-    print(f"Time taken for the rest of the function: {(time.perf_counter() - start4):.6f} seconds")
+    print(
+        f"Time taken for the rest of the function: {(time.perf_counter() - start4):.6f} seconds"
+    )
 
     if transport == "tracer":
         return indices, water_transport, tracer_transport, concentrations
