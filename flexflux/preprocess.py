@@ -311,30 +311,23 @@ def check_uv_convention(file_u_light, file_v_light, file_t_light):
 
     if grid in ["Arakawa-B", "Arakawa-C"]:
         if u_t_lon_diff > 0:
-            side_u = "east"
+            # u lives on the east/right face
+            side_u = "East"
         elif u_t_lon_diff < 0:
-            side_u = "west"
+            # u lives on the west/left face
+            side_u = "West"
         if v_t_lat_diff > 0:
-            side_v = "north"
+            # v lives on the north/upper face
+            side_v = "North"
         elif v_t_lat_diff < 0:
-            side_v = "south"
+            # v lives on the south/lower face
+            side_v = "South"
 
-        if side_u == "east" and side_v == "north":
-            stagger = "NE-stagger"  # v lives on the north/upper face and u lives on the east/right face
-        elif side_u == "west" and side_v == "south":
-            stagger = "SW-stagger"  # v lives on the south/lower face and u lives on the west/left face
-        elif side_u == "west" and side_v == "north":
-            stagger = "NW-stagger"  # v lives on the north/upper face and u lives on the west/left face
-        elif side_u == "east" and side_v == "south":
-            stagger = "SE-stagger"  # v lives on the south/lower face and u lives on the east/right face
-
-        else:
-            stagger = "unknown stagger"
-            print("  --> Unrecognized staggering - please check manually")
+        stagger = f"{side_v}-{side_u}-stagger"
 
         print(f" {stagger}, umo at {side_u} T-face. vmo at {side_v} T-face.")
 
-    return grid, stagger
+    return grid, stagger, side_u, side_v
 
 
 # %% other preprocessing functions
