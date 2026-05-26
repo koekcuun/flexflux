@@ -47,6 +47,12 @@ rename_dict = {
 # %% Main preprocessing function for cmip6 datasets
 
 
+def preprocess(ds):
+    ds_light = preprocess_light(ds)
+    ds_full = preprocess_full(ds_light)
+    return ds_full
+
+
 def preprocess_light(ds):
     """
     - From xmip.preprocessing:
@@ -225,7 +231,7 @@ def drop_northsouth_duplicate_points(ds):
 # %% Arakawa conventions
 
 
-def check_uv_convention(file_u_light, file_v_light, file_t_light):
+def check_uv_convention(file_u_light, file_v_light, file_t_light, model):
     """
     Determine the Arakawa grid, and where umo/vmo are defined relative to the T-grid.
     Pick a deep-ocean point far from any boundary.
@@ -250,18 +256,22 @@ def check_uv_convention(file_u_light, file_v_light, file_t_light):
         abs(float(t_lat2d[j + 1, i] - t_lat2d[j, i])),
     )
 
-    print(f"At raw index (j={j}, i={i}):")
-    print(f"  T center : lat={float(t_lat2d[j,i]):.4f}, lon={float(t_lon2d[j,i]):.4f}")
-    print(f"  umo here : lat={float(u_lat2d[j,i]):.4f}, lon={float(u_lon2d[j,i]):.4f}")
-    print(f"  vmo here : lat={float(v_lat2d[j,i]):.4f}, lon={float(v_lon2d[j,i]):.4f}")
-
     # Offsets
     u_t_lat_diff = float(u_lat2d[j, i] - t_lat2d[j, i])
     u_t_lon_diff = float(u_lon2d[j, i] - t_lon2d[j, i])
     v_t_lat_diff = float(v_lat2d[j, i] - t_lat2d[j, i])
     v_t_lon_diff = float(v_lon2d[j, i] - t_lon2d[j, i])
-    print(f"  umo offset from T: dlat={u_t_lat_diff:+.4f}, dlon={u_t_lon_diff:+.4f}")
-    print(f"  vmo offset from T: dlat={v_t_lat_diff:+.4f}, dlon={v_t_lon_diff:+.4f}")
+
+    print(f"{model} at index (j={j}, i={i}):")
+    print(f"  T   : lat={float(t_lat2d[j,i]):.4f}, lon={float(t_lon2d[j,i]):.4f}")
+    print(
+        f"  umo : lat={float(u_lat2d[j,i]):.4f}, lon={float(u_lon2d[j,i]):.4f}"
+        + f" (offset: dlat={u_t_lat_diff:+.4f}, dlon={u_t_lon_diff:+.4f})"
+    )
+    print(
+        f"  vmo : lat={float(v_lat2d[j,i]):.4f}, lon={float(v_lon2d[j,i]):.4f}"
+        + f" offset: dlat={v_t_lat_diff:+.4f}, dlon={v_t_lon_diff:+.4f}"
+    )
 
     # Threshold: 1/10 of a cell. Below this is "co-located", above is "staggered".
     threshold = cell_size / 10
