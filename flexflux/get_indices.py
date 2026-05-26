@@ -3,106 +3,15 @@
 import numpy as np
 import pandas as pd
 import warnings
-from flexflux.coordinates import distance
-from flexflux.coordinates import def_latlons
 import matplotlib.pyplot as plt
 import matplotlib as mpl
 
-# %%
-
-# Options for the direction to go in, to feed into find_straight_direction(ds)
-# which works for 2 cells (Tx1, Tx2), and three cells (Tx0, Tx1, Tx2), in which
-# Tx1 is the cell from which the direction is determined.
+# %% # dicts with settings
+# The corners are only 'active' in half of the stagger orientations
 # cell selection for u and v is dependent on arakawa stagger
 # dir_u and dir_v are the signs of the u and v transport
-# du and dv are the shifts from Tx, so ux = Tx + du, vy = Tx + dv
+# dux and dvy are the shifts from Tx, so ux = Tx + dux, vy = Tx + dvy
 # ux is always Tx, vy is always Ty
-
-
-def find_x_direction(Tx_from, Tx_to):
-    if Tx_to > Tx_from:
-        # increase in x:
-        direction = "right"
-        direction_info = {
-            "u_v": "v",
-            "dir_v": -1,
-            "dir_u": 0,
-            "North": {
-                "dux": 0,
-                "dvy": 0,
-            },
-            "South": {
-                "dux": 0,
-                "dvy": 0,
-            },
-        }
-    elif Tx_to < Tx_from:
-        # decrease in x:
-        direction = "left"
-        direction_info = {
-            "u_v": "v",
-            "dir_v": +1,
-            "dir_u": 0,
-            "North": {
-                "dux": 0,
-                "dvy": -1,
-            },
-            "South": {
-                "dux": 0,
-                "dvy": +1,
-            },
-        }
-    return direction, direction_info
-
-
-def find_y_direction(Ty_from, Ty_to):
-    if Ty_to > Ty_from:
-        # increase in y:
-        direction = "up"
-        direction_info = {
-            "u_v": "u",
-            "dir_v": 0,
-            "dir_u": +1,
-            "East": {
-                "dux": -1,
-                "dvy": 0,
-            },
-            "West": {
-                "dux": +1,
-                "dvy": 0,
-            },
-        }
-    elif Ty_to < Ty_from:
-        # decrease in y:
-        direction = "down"
-        direction_info = {
-            "u_v": "u",
-            "dir_u": -1,
-            "dir_v": 0,
-            "East": {
-                "dux": 0,
-                "dvy": 0,
-            },
-            "West": {
-                "dux": 0,
-                "dvy": 0,
-            },
-        }
-    return direction, direction_info
-
-
-def find_direction(Tx_from, Ty_from, Tx_to, Ty_to):
-    # up/down (x doesn't change)
-    if Tx_from == Tx_to:
-        direction, direction_info = find_y_direction(Ty_from, Ty_to)
-    # right/left (y doesn't change)
-    elif Ty_from == Ty_to:  # pure v segment
-        direction, direction_info = find_x_direction(Tx_from, Tx_to)
-
-    return direction, direction_info
-
-
-# The corners are only 'active' in half of the stagger orientations
 active_corners = {
     # up_then_right is active in North-East and North-West stagger
     "up_then_right": {
@@ -205,26 +114,30 @@ inactive_corners = {
     },
 }
 
-
-def get_corner(Tx0, Ty0, Tx1, Ty1, Tx2, Ty2):
-    # up/down then left/right
-    if Tx0 == Tx1 and Ty1 == Ty2:
-        vertical, direction_info = find_y_direction(Ty0, Ty1)
-        horizontal, direction_info = find_x_direction(Tx1, Tx2)
-        return f"{vertical}_then_{horizontal}"
-    # left/right then up/down (corner)
-    elif Ty0 == Ty1 and Tx1 == Tx2:
-        horizontal, direction_info = find_x_direction(Tx0, Tx1)
-        vertical, direction_info = find_y_direction(Ty1, Ty2)
-        return f"{horizontal}_then_{vertical}"
-
-    return None
+# %% functions
 
 
 def get_uv_indices(ti, strait, coords, Arakawa_grid, side_u, side_v):
+    """
+    Main function to return the u and v indices
+    Helper functions:
+    - get_tx_ty_indices                 # from given coordinates, obtain the tracer indices
+    - distance                          # get the distance between two lat/lon pairs
+    - get_uv_indices_Arakawa_A_B_or_C   # the actual function that obtains the u/v indices
 
+    For now only works on Arakawa-C grids
+    """
+
+    # TODO the function still needs an Arakawa-A and Arakawa-B branch
+    if Arakawa_grid != "Arakawa-C":
+        raise ValueError(
+            f"Only Arakawa-C grids are supported for now, got {Arakawa_grid}"
+        )
+
+    # from given coordinates, obtain the tracer indices
     indices = get_tx_ty_indices(ti, strait, coords)
 
+    # add columns for all the new variables to add to tx and ty
     new_columns = [
         "ux",
         "uy",
@@ -242,6 +155,7 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, side_u, side_v):
 
     indices = indices.reset_index(drop=True)
 
+    # loop trough the indices list and obtain ux, uy, vx and vy from tx and ty
     for i in range(len(indices)):
         # print(i)
         Tx1 = indices.Tx.loc[i]
@@ -249,15 +163,10 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, side_u, side_v):
         lat1 = ti.sel(x=Tx1, y=Ty1).lat.item()
         lon1 = ti.sel(x=Tx1, y=Ty1).lon.item()
 
-        # set the ux, uy, vx and vy, change them if needed
-        ux1 = Tx1
-        uy1 = Ty1
-        vx1 = Tx1
-        vy1 = Ty1
-
-        # For the first point in the transect only
-        # TODO this section needs an Arakawa A branch
+        # For the first and last point in the transect only
+        # (never a corner, because only two cells)
         if i == 0 or i == len(indices) - 1:
+            # first point
             if i == 0:
 
                 Tx_from = Tx1
@@ -270,7 +179,7 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, side_u, side_v):
                 lat_to = ti.sel(x=Tx_to, y=Ty_to).lat.item()
                 lon_to = ti.sel(x=Tx_to, y=Ty_to).lon.item()
 
-            # For the final point in the transect only
+            # final point
             elif i == len(indices) - 1:
 
                 Tx_from = indices.Tx.loc[i - 1]
@@ -283,12 +192,16 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, side_u, side_v):
                 lat_to = lat1
                 lon_to = lon1
 
-            # TODO something with these distances
+            # Because we don't have a previous/ next cell, we assume the distance
+            # from the cell center to the beginning of the transect is half the
+            # distance from the cell to the next/previous cell
             dist_x = distance(lat_from, lon_from, lat_to, lon_to) / 2
             dist_y = distance(lat_from, lon_from, lat_to, lon_to) / 2
 
+            # find the x or y direction from the indices pairs
             direction, direction_info = find_direction(Tx_from, Ty_from, Tx_to, Ty_to)
 
+            # dux and dvy are the shifts from Tx, so ux = Tx + dux, vy = Tx + dvy
             if direction in ["up", "down"]:
                 dist_x = 0
                 vy1 = Ty1
@@ -299,14 +212,16 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, side_u, side_v):
                 vy1 = Ty1 + direction_info[side_v]["dvy"]
                 ux1 = Tx1
 
+            # dir_u and dir_v are the signs of the u and v transport
             u_v = direction_info["u_v"]
             dir_v = direction_info["dir_v"]
             dir_u = direction_info["dir_u"]
 
+            # ux is always Tx, vy is always Ty
             uy1 = Ty1
             vx1 = Tx1
 
-        # For all other points in the transect after the first one
+        # For all other points that are not the first or the last one
         else:
             (ux1, uy1, vx1, vy1, u_v, dir_u, dir_v, dist_x, dist_y) = (
                 get_uv_indices_Arakawa_A_B_or_C(
@@ -314,6 +229,7 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, side_u, side_v):
                 )
             )
 
+        # Add the information to the row of indices matching Tx1, Ty1
         indices.loc[i] = [
             Tx1,
             Ty1,
@@ -330,6 +246,7 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, side_u, side_v):
             dist_y,
         ]
 
+    # make sure the dataset contains ints
     indices[["ux", "uy", "vx", "vy", "dir_u", "dir_v"]] = indices[
         ["ux", "uy", "vx", "vy", "dir_u", "dir_v"]
     ].astype(int)
@@ -338,21 +255,17 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, side_u, side_v):
     if (indices.iloc[0] == indices.iloc[-1]).all():
         indices = indices.drop(indices.tail(1).index).copy()
 
-    # drop the first index
-    # indices = indices.drop(indices.head(1).index).reset_index(drop=True)
-
-    indices_dict = {col: indices[col].to_numpy() for col in indices.columns}
-
-    return indices, indices_dict
+    return indices
 
 
 def get_tx_ty_indices(ti, strait, coords, res=0.1):
     """
     Obtain the T indices of the cells located on any lat-lon stransect
     Helper functions:
-        def_latlons
-        select_first_last_point
-        select_next_points
+        def_latlons             # create a list of latitudes and longitudes of the indices
+        distance                # calculate the distance between two points
+        select_first_last_point # select x and y index of the first point and the last point
+        select_next_points      # select the indices of all the points in between
     """
 
     # get the resolution and the latitudes and longitudes
@@ -375,6 +288,8 @@ def get_tx_ty_indices(ti, strait, coords, res=0.1):
             # check if the last point connects to the previous point
             x_0, y_0 = indices.loc[i - 1]
 
+            # if the point doesn't connect, add either the horizontal or the
+            # vertical neighbouring cell, dependent on which is closest to the transect
             if abs(x_1 - x_0) == 1 and abs(y_1 - y_0) == 1:
                 hor_neighbor = ti.sel(x=x_1 - (x_1 - x_0), y=y_1)
                 vert_neighbor = ti.sel(x=x_1, y=y_1 - ((y_1 - y_0)))
@@ -393,7 +308,7 @@ def get_tx_ty_indices(ti, strait, coords, res=0.1):
             else:
                 indices.loc[i] = [x_1, y_1]
 
-        # for any other cell
+        # for any other cell that is not the first or the last cell
         else:
             x_2, y_2 = select_next_points(ti, x_1, y_1, lat[i], lon[i])
 
@@ -420,7 +335,7 @@ def get_tx_ty_indices(ti, strait, coords, res=0.1):
     )
 
     # deal with a closed loop in the transect
-    # find duplicates
+    # find non-consecutive duplicates
     duplicates = indices[["Tx", "Ty"]][indices[["Tx", "Ty"]].duplicated(keep=False)]
     if len(duplicates) > 0:
         for txty, group in duplicates.groupby(["Tx", "Ty"]):
@@ -449,12 +364,173 @@ def get_tx_ty_indices(ti, strait, coords, res=0.1):
         .reset_index(drop=True)
     )
 
-    assert indices.shape[0] > 1, (
-        "Transect contains only a single grid cell, so flow direction is undefined"
-        + " - try making it longer."
-    )
+    # make sure the transect is actually a transect, not a single cell
+    if indices.shape[0] <= 1:
+        ValueError(
+            "Transect contains only a single grid cell, so flow direction is undefined"
+            + " - try making it longer."
+        )
 
     return indices
+
+
+def def_latlons(strait, coords, res=0.1):
+    """Run generate_indices() on latlon coordinates, either from a predefined strait
+    or from coordinates provided by the user.
+    """
+    # use a resolution of 0.1 always to not miss any cells
+    lat_list = []
+    lon_list = []
+    for coords_section in coords:
+
+        lon_diff = np.abs(coords_section[1] - coords_section[3])
+        lat_diff = np.abs(coords_section[0] - coords_section[2])
+        if lon_diff >= lat_diff:
+            # transect primarily along the longitude axis
+            # generate a range of longitudes with a step size of the resolution, match the
+            # latitudes
+            lons_temp = np.linspace(
+                coords_section[1], coords_section[3], int(lon_diff / res) + 1
+            )
+            lats_temp = np.linspace(
+                coords_section[0], coords_section[2], len(lons_temp)
+            )
+        else:
+            # transect primarily along the latitude axis
+            # generate a range of latitudes with a step size of the resolution, match the
+            # longitudes
+            lats_temp = np.linspace(
+                coords_section[0], coords_section[2], int(lat_diff / res) + 1
+            )
+            lons_temp = np.linspace(
+                coords_section[1], coords_section[3], len(lats_temp)
+            )
+
+        lat_list.append(lats_temp)
+        lon_list.append(lons_temp)
+    lat = np.concatenate(lat_list)
+    lon = np.concatenate(lon_list)
+    return lat, lon
+
+
+def distance(lat1, lon1, lat2, lon2):
+    """
+    Distance calculation as used in
+    great_circle_calculator.great_circle_calculator.distance_between_points
+    lat1, lon1 : reference lat and lon (float)
+    lat2. lon2 : lat(s) and lon(s) to which the distance should be calculated (float / array)
+
+    Returns distance in kilometers (float / array)
+    """
+
+    R = 6371
+    lat1r = np.radians(lat1)
+    lon1r = np.radians(lon1)
+    lat2r = np.radians(lat2)
+    lon2r = np.radians(lon2)
+    d_lat, d_lon = lat2r - lat1r, lon2r - lon1r
+    a = np.sin(d_lat / 2) ** 2 + np.cos(lat1r) * np.cos(lat2r) * np.sin(d_lon / 2) ** 2
+    c = 2 * np.arctan2(np.sqrt(a), np.sqrt(1 - a))
+    dist = R * c
+    return dist
+
+
+def get_corner(Tx0, Ty0, Tx1, Ty1, Tx2, Ty2):
+    # up/down then left/right
+    if Tx0 == Tx1 and Ty1 == Ty2:
+        vertical, direction_info = find_y_direction(Ty0, Ty1)
+        horizontal, direction_info = find_x_direction(Tx1, Tx2)
+        return f"{vertical}_then_{horizontal}"
+    # left/right then up/down (corner)
+    elif Ty0 == Ty1 and Tx1 == Tx2:
+        horizontal, direction_info = find_x_direction(Tx0, Tx1)
+        vertical, direction_info = find_y_direction(Ty1, Ty2)
+        return f"{horizontal}_then_{vertical}"
+
+    return None
+
+
+def find_x_direction(Tx_from, Tx_to):
+    if Tx_to > Tx_from:
+        # increase in x:
+        direction = "right"
+        direction_info = {
+            "u_v": "v",
+            "dir_v": -1,
+            "dir_u": 0,
+            "North": {
+                "dux": 0,
+                "dvy": 0,
+            },
+            "South": {
+                "dux": 0,
+                "dvy": 0,
+            },
+        }
+    elif Tx_to < Tx_from:
+        # decrease in x:
+        direction = "left"
+        direction_info = {
+            "u_v": "v",
+            "dir_v": +1,
+            "dir_u": 0,
+            "North": {
+                "dux": 0,
+                "dvy": -1,
+            },
+            "South": {
+                "dux": 0,
+                "dvy": +1,
+            },
+        }
+    return direction, direction_info
+
+
+def find_y_direction(Ty_from, Ty_to):
+    if Ty_to > Ty_from:
+        # increase in y:
+        direction = "up"
+        direction_info = {
+            "u_v": "u",
+            "dir_v": 0,
+            "dir_u": +1,
+            "East": {
+                "dux": -1,
+                "dvy": 0,
+            },
+            "West": {
+                "dux": +1,
+                "dvy": 0,
+            },
+        }
+    elif Ty_to < Ty_from:
+        # decrease in y:
+        direction = "down"
+        direction_info = {
+            "u_v": "u",
+            "dir_u": -1,
+            "dir_v": 0,
+            "East": {
+                "dux": 0,
+                "dvy": 0,
+            },
+            "West": {
+                "dux": 0,
+                "dvy": 0,
+            },
+        }
+    return direction, direction_info
+
+
+def find_direction(Tx_from, Ty_from, Tx_to, Ty_to):
+    # up/down (x doesn't change)
+    if Tx_from == Tx_to:
+        direction, direction_info = find_y_direction(Ty_from, Ty_to)
+    # right/left (y doesn't change)
+    elif Ty_from == Ty_to:  # pure v segment
+        direction, direction_info = find_x_direction(Tx_from, Tx_to)
+
+    return direction, direction_info
 
 
 def select_first_last_point(lat_start, lon_start, dataset):
@@ -561,6 +637,13 @@ def select_next_points(Tdataset, x_1, y_1, lat_2, lon_2):
 def get_uv_indices_Arakawa_A_B_or_C(
     Arakawa_grid, side_u, side_v, indices, i, Tx1, Ty1, lat1, lon1, ti
 ):
+    """
+    Helper functions:
+    - get_corner        # finds which corner based on Tcell 0, Tcell 1 and Tcell 2
+    - distance          #
+    - find_direction    #
+    """
+
     # u_transport, v_transport,
     Tx0 = indices.Tx.loc[i - 1]
     Ty0 = indices.Ty.loc[i - 1]
@@ -586,6 +669,12 @@ def get_uv_indices_Arakawa_A_B_or_C(
         return (ux1, uy1, vx1, vy1, u_v, dir_u, dir_v, dist_x, dist_y)
 
     elif Arakawa_grid in ["Arakawa-B", "Arakawa-C"]:
+
+        # TODO the function still needs an Arakawa-B branch, and the A branch needs to be checked
+        if Arakawa_grid != "Arakawa-C":
+            raise ValueError(
+                f"Only Arakawa-C grids are supported for now, got {Arakawa_grid}"
+            )
 
         corner = get_corner(Tx0, Ty0, Tx1, Ty1, Tx2, Ty2)
 
@@ -620,6 +709,7 @@ def get_uv_indices_Arakawa_A_B_or_C(
             else:
                 print("something goes wrong in the corner selection")
 
+        # if corner is None, the section is straight
         else:
             Tx_from = Tx0
             Ty_from = Ty0
@@ -723,7 +813,7 @@ def gridselection_plot(
 
     for i, section in indices.iterrows():
         t_point = ds_sub.sel(x=section.Tx, y=section.Ty)
-        ax.scatter(t_point.lon, t_point.lat, c="xkcd:fire engine red", s=5, zorder=6)
+        ax.scatter(t_point.lon, t_point.lat, c="xkcd:fire engine red", s=5, zorder=8)
 
         if section.u_v:
             if "u" in section.u_v:
@@ -794,7 +884,7 @@ def gridselection_plot(
 
     start_lon = ds_sub.lon.sel(x=indices.loc[0].Tx, y=indices.loc[0].Ty)
     start_lat = ds_sub.lat.sel(x=indices.loc[0].Tx, y=indices.loc[0].Ty)
-    ax.scatter(start_lon, start_lat, c="xkcd:irish green", s=5, zorder=6)
+    ax.scatter(start_lon, start_lat, c="xkcd:irish green", s=5, zorder=9)
     mid_lat = (ds_sub.lat.min().item() + ds_sub.lat.max().item()) / 2
     ax.set_aspect(1 / np.cos(np.radians(mid_lat)))
     ax.set_xlabel("longitude (x / u)")
