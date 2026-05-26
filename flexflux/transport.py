@@ -46,9 +46,8 @@ def calc_transport(
     )
 
     if Arakawa_grid != "Arakawa-C":
-        raise ValueError(
-            f"Only Arakawa-C grids are supported for now, got {Arakawa_grid}"
-        )
+        print(f"Only Arakawa-C grids are supported for now, got {Arakawa_grid}")
+        return
 
     # full preprocessing, including coordinate changes
     v = preprocess.preprocess_full(file_v_light)
@@ -58,7 +57,7 @@ def calc_transport(
     ti = t.isel(lev=0, time=0)
 
     # obtain native grid indices from lat lon coordinates
-    indices, indices_dict = flexflux.get_indices.get_uv_indices(
+    indices = flexflux.get_indices.get_uv_indices(
         ti,
         strait,
         coords,
@@ -131,28 +130,31 @@ def calc_transport(
 
         # Calculate volume transport and multiply by tracer transport on the u/v faces
         # to obtain tracer transport on the correct faces
-        if side_u == "North":
+        if side_u == "East":
             u_sub_tracer = (
                 u_sub.umo
                 / rho
                 * t_sub[tracer_var].rolling(x=2, min_periods=1).mean().shift(x=-1)
             )
-        elif side_u == "South":
+        elif side_u == "West":
             u_sub_tracer = (
                 u_sub.umo / rho * t_sub[tracer_var].rolling(x=2, min_periods=1).mean()
             )
-        if side_v == "East":
+        if side_v == "North":
             v_sub_tracer = (
                 v_sub.vmo
                 / rho
                 * t_sub[tracer_var].rolling(y=2, min_periods=1).mean().shift(y=-1)
             )
-        elif side_v == "West":
+        elif side_v == "South":
             v_sub_tracer = (
                 v_sub.vmo
                 / rho
                 * t_sub[tracer_var].rolling(y=2, min_periods=1).mean().shift
             )
+
+        u_sub_tracer = u_sub_tracer.assign_coords(lon=u_sub.lon, lat=u_sub.lat)
+        v_sub_tracer = v_sub_tracer.assign_coords(lon=u_sub.lon, lat=u_sub.lat)
 
         units_tracer_transport = "mol s-1"
 
@@ -205,7 +207,7 @@ def calc_transport(
             elif row.dir_v == -1:
                 tracer_transports.append(-v_sub_tracer.sel(x=row.vx, y=row.vy))
             elif row.dir_v == 0:
-                tracer_transports.append(v_sub_tracer.sel(x=row.ux, y=row.uy) * 0)
+                tracer_transports.append(v_sub_tracer.sel(x=row.vx, y=row.vy) * 0)
 
             # select the tracer concentration from Tx and Ty
             tracer_concentrations.append(t_sub[tracer_var].sel(x=row.Tx, y=row.Ty))
@@ -249,7 +251,7 @@ def calc_transport(
         )
 
         # rename the tracer_transport dataset attributes
-        tracer_transport.assign_attrs(
+        tracer_transport = tracer_transport.assign_attrs(
             standard_name=f"horizontal_{tracer_var}_flux",
             long_name=f"Horizontal {tracer_var} flux",
             units=units_tracer_transport,
