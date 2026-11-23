@@ -167,7 +167,7 @@ def corr_lev(ds):
                 ds["lev"] = ds.lev / 100
                 ds["lev"].attrs["units"] = "m"
                 print(
-                    f"converted lev from' {ds.lev.units}' to '{ds.lev.units.replace("cm", "m")}'"
+                    f"converted lev from {ds.lev.units} to {ds.lev.units.replace('cm', 'm')}"
                 )
     return ds
 
