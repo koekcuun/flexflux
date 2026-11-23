@@ -3,6 +3,10 @@ import xarray as xr
 import time
 from tqdm import tqdm
 
+import sys
+
+sys.path.append("/Users/cuunkoek/Github/flexflux/")
+
 import flexflux
 import flexflux.get_indices
 import flexflux.preprocess as preprocess
@@ -31,6 +35,9 @@ def calc_transport(
     file_depth=None,  # if show plot, provide depth file
     save_dir=None,
     rho=1027,
+    indices = None,
+    x_padding = 4,
+    y_padding = 4,
 ):
 
     start1 = time.perf_counter()
@@ -41,8 +48,8 @@ def calc_transport(
     file_t_light = preprocess.preprocess_light(file_tracer)
 
     # check Arakawa grid and grid orientation
-    Arakawa_grid, stagger, side_u, side_v = preprocess.check_uv_convention(
-        file_u_light, file_v_light, file_t_light
+    Arakawa_grid, side_u, side_v, stagger = preprocess.check_uv_convention(
+        file_u_light, file_v_light, file_t_light, model
     )
 
     if Arakawa_grid != "Arakawa-C":
@@ -57,18 +64,28 @@ def calc_transport(
     ti = t.isel(lev=0, time=0)
 
     # obtain native grid indices from lat lon coordinates
-    indices = flexflux.get_indices.get_uv_indices(
-        ti,
-        strait,
-        coords,
-        Arakawa_grid,
-        side_u,
-        side_v,
-    )
+    if indices is None:
+        if coords is None:
+            raise ValueError("Provide either coords or indices")
+        indices = flexflux.get_indices.get_uv_indices(
+            ti,
+            strait,
+            coords,
+            Arakawa_grid,
+            stagger,
+        )
+    else: 
+        indices = indices.reset_index(drop= True)
+        missing = []
+        for column in ["Tx", "Ty", "ux", "vx", "vy", "u_v", "dir_u", "dir_v"]:
+            if column not in indices.columns:
+                missing.append(column)
+        if missing:
+            raise ValueError(f"indices is missing columns {missing}")
 
     # Create subsets of the datasets with x and y padding
-    x_range = (indices["Tx"].min() - 4, indices["Tx"].max() + 4)
-    y_range = (indices["Ty"].min() - 4, indices["Ty"].max() + 4)
+    x_range = (indices["Tx"].min() - x_padding, indices["Tx"].max() + x_padding)
+    y_range = (indices["Ty"].min() - y_padding, indices["Ty"].max() + y_padding)
     time_range = flexflux.preprocess.reformat_years(years)
 
     v_sub = v.sel(x=slice(*x_range), y=slice(*y_range), time=slice(*time_range))
@@ -84,6 +101,12 @@ def calc_transport(
         raise ValueError(f"Unexpected u transport units: {u_sub.umo.units}")
     if v_sub.vmo.units not in allowed_uv_units:
         raise ValueError(f"Unexpected u transport units: {v_sub.vmo.units}")
+
+    # transform mass transport to volume transport
+    u_sub = u_sub / rho
+    v_sub = v_sub / rho
+    u_sub.umo.attrs["units"] = u_sub.umo.attrs["units"].replace("kg", "m3")
+    v_sub.vmo.attrs["units"] = v_sub.vmo.attrs["units"].replace("kg", "m3")
 
     # For arakawa A, the selection of ux, uy, vx, vy is the same as for Arakawa B,
     # But the gridpoints are already in the correct locations, so no rolling of the
@@ -128,29 +151,23 @@ def calc_transport(
             t_sub[tracer_var] * allowed_tracer_units[t_sub[tracer_var].units]
         )
 
-        # Calculate volume transport and multiply by tracer transport on the u/v faces
+        # Multiply volume transport by tracer concentration on the u/v faces
         # to obtain tracer transport on the correct faces
         if side_u == "East":
-            u_sub_tracer = (
-                u_sub.umo
-                / rho
-                * t_sub[tracer_var].rolling(x=2, min_periods=1).mean().shift(x=-1)
-            )
+            u_sub_tracer = u_sub.umo * t_sub[tracer_var].rolling(
+                x=2, min_periods=1
+            ).mean().shift(x=-1)
         elif side_u == "West":
             u_sub_tracer = (
-                u_sub.umo / rho * t_sub[tracer_var].rolling(x=2, min_periods=1).mean()
+                u_sub.umo * t_sub[tracer_var].rolling(x=2, min_periods=1).mean()
             )
         if side_v == "North":
-            v_sub_tracer = (
-                v_sub.vmo
-                / rho
-                * t_sub[tracer_var].rolling(y=2, min_periods=1).mean().shift(y=-1)
-            )
+            v_sub_tracer = v_sub.vmo * t_sub[tracer_var].rolling(
+                y=2, min_periods=1
+            ).mean().shift(y=-1)
         elif side_v == "South":
             v_sub_tracer = (
-                v_sub.vmo
-                / rho
-                * t_sub[tracer_var].rolling(y=2, min_periods=1).mean().shift
+                v_sub.vmo * t_sub[tracer_var].rolling(y=2, min_periods=1).mean()
             )
 
         u_sub_tracer = u_sub_tracer.assign_coords(lon=u_sub.lon, lat=u_sub.lat)
@@ -175,6 +192,7 @@ def calc_transport(
             water_transports.append(u_water_trans)
         elif row.dir_u == 0:
             u_water_trans = u_sub.umo.sel(x=row.ux, y=row.uy) * 0
+            water_transports.append(u_water_trans)
 
         if row.dir_v == 1:
             v_water_trans = v_sub.vmo.sel(x=row.vx, y=row.vy)
@@ -184,6 +202,7 @@ def calc_transport(
             water_transports.append(v_water_trans)
         elif row.dir_v == 0:
             v_water_trans = v_sub.vmo.sel(x=row.vx, y=row.vy) * 0
+            water_transports.append(v_water_trans)
 
         # save separately for the gridplot
         transports["u_water_transport"][i] = u_water_trans
@@ -272,6 +291,8 @@ def calc_transport(
         file_d_light = preprocess.preprocess_light(file_depth)
         d = preprocess.preprocess_full(file_d_light)
         d_sub = d.sel(x=slice(*x_range), y=slice(*y_range))
+        if "lev" in d_sub:
+            d_sub = d_sub.where(d_sub.notnull()).max("lev")
         if "time" in d_sub:
             d_sub = d_sub.isel(time=0)
 
@@ -286,6 +307,8 @@ def calc_transport(
             v_sub=v_sub,
             u_transports=u_water_transports,
             v_transports=v_water_transports,
+            x_padding= x_padding,
+            y_padding = y_padding,
         )
 
     # separately save water transport and indices in a netcdf and textfile
@@ -303,3 +326,6 @@ def calc_transport(
         return indices, water_transport, tracer_transport, concentrations
     else:
         return indices, water_transport
+
+
+# %%
