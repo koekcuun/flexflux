@@ -333,11 +333,11 @@ def check_uv_convention(file_u_light, file_v_light, file_t_light, model):
             # v lives on the south/lower face
             side_v = "South"
 
-        stagger = f"{side_v}-{side_u}-stagger"
+        stagger = f"{side_v}-{side_u}"
 
-        print(f" {stagger}, umo at {side_u} T-face. vmo at {side_v} T-face.")
+        print(f" {stagger}-stagger, umo at {side_u} T-face. vmo at {side_v} T-face.")
 
-    return grid, stagger, side_u, side_v
+    return grid, side_u, side_v, stagger
 
 
 # %% other preprocessing functions
