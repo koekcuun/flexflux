@@ -32,7 +32,7 @@ active_corners = {
         "dir_u": -1,
         "dir_v": -1,
         "South-West": {"dux": 0, "dvy": 0},
-        "South-East": {"dux": -1, "dvy": -1},
+        "South-East": {"dux": -1, "dvy": 0},
     },
     # down_then_left is active in North-East and North-West stagger
     "down_then_left": {
@@ -70,6 +70,59 @@ active_corners = {
         "South-East": {"dux": -1, "dvy": +1},
     },
 }
+
+
+def find_x_direction(Tx_from, Tx_to):
+    if Tx_to > Tx_from:
+        # increase in x:
+        direction = "right"
+        direction_info = {
+            "u_v": "v",
+            "dir_v": -1,
+            "dir_u": 0,
+            "North-East": {"dux": 0, "dvy": 0},
+            "South-East": {"dux": 0, "dvy": 0},
+            "South-West": {"dux": 0, "dvy": 0},
+        }
+    elif Tx_to < Tx_from:
+        # decrease in x:
+        direction = "left"
+        direction_info = {
+            "u_v": "v",
+            "dir_v": +1,
+            "dir_u": 0,
+            "North-East": {"dux": 0, "dvy": -1},
+            "South-East": {"dux": 0, "dvy": +1},
+            "South-West": {"dux": 0, "dvy": +1},
+        }
+    return direction, direction_info
+
+
+def find_y_direction(Ty_from, Ty_to):
+    if Ty_to > Ty_from:
+        # increase in y:
+        direction = "up"
+        direction_info = {
+            "u_v": "u",
+            "dir_v": 0,
+            "dir_u": +1,
+            "South-East": {"dux": 0, "dvy": 0},
+            "North-East": {"dux": -1, "dvy": 0},
+            "South-West": {"dux": +1, "dvy": 0},
+        }
+    elif Ty_to < Ty_from:
+        # decrease in y:
+        direction = "down"
+        direction_info = {
+            "u_v": "u",
+            "dir_u": -1,
+            "dir_v": 0,
+            "South-East": {"dux": -1, "dvy": 0},
+            "North-East": {"dux": 0, "dvy": 0},
+            "South-West": {"dux": 0, "dvy": 0},
+        }
+    return direction, direction_info
+
 
 inactive_corners = {
     # up_then_right is inactive in South-West and South-East stagger
@@ -117,7 +170,7 @@ inactive_corners = {
 # %% functions
 
 
-def get_uv_indices(ti, strait, coords, Arakawa_grid, side_u, side_v):
+def get_uv_indices(ti, strait, coords, Arakawa_grid, stagger):
     """
     Main function to return the u and v indices
     Helper functions:
@@ -205,11 +258,11 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, side_u, side_v):
             if direction in ["up", "down"]:
                 dist_x = 0
                 vy1 = Ty1
-                ux1 = Tx1 + direction_info[side_u]["dux"]
+                ux1 = Tx1 + direction_info[stagger]["dux"]
 
             elif direction in ["left", "right"]:
                 dist_y = 0
-                vy1 = Ty1 + direction_info[side_v]["dvy"]
+                vy1 = Ty1 + direction_info[stagger]["dvy"]
                 ux1 = Tx1
 
             # dir_u and dir_v are the signs of the u and v transport
@@ -225,7 +278,7 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, side_u, side_v):
         else:
             (ux1, uy1, vx1, vy1, u_v, dir_u, dir_v, dist_x, dist_y) = (
                 get_uv_indices_Arakawa_A_B_or_C(
-                    Arakawa_grid, side_u, side_v, indices, i, Tx1, Ty1, lat1, lon1, ti
+                    Arakawa_grid, stagger, indices, i, Tx1, Ty1, lat1, lon1, ti
                 )
             )
 
@@ -256,7 +309,6 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, side_u, side_v):
         indices = indices.drop(indices.tail(1).index).copy()
 
     return indices
-
 
 def get_tx_ty_indices(ti, strait, coords, res=0.1):
     """
@@ -450,78 +502,6 @@ def get_corner(Tx0, Ty0, Tx1, Ty1, Tx2, Ty2):
     return None
 
 
-def find_x_direction(Tx_from, Tx_to):
-    if Tx_to > Tx_from:
-        # increase in x:
-        direction = "right"
-        direction_info = {
-            "u_v": "v",
-            "dir_v": -1,
-            "dir_u": 0,
-            "North": {
-                "dux": 0,
-                "dvy": 0,
-            },
-            "South": {
-                "dux": 0,
-                "dvy": 0,
-            },
-        }
-    elif Tx_to < Tx_from:
-        # decrease in x:
-        direction = "left"
-        direction_info = {
-            "u_v": "v",
-            "dir_v": +1,
-            "dir_u": 0,
-            "North": {
-                "dux": 0,
-                "dvy": -1,
-            },
-            "South": {
-                "dux": 0,
-                "dvy": +1,
-            },
-        }
-    return direction, direction_info
-
-
-def find_y_direction(Ty_from, Ty_to):
-    if Ty_to > Ty_from:
-        # increase in y:
-        direction = "up"
-        direction_info = {
-            "u_v": "u",
-            "dir_v": 0,
-            "dir_u": +1,
-            "East": {
-                "dux": -1,
-                "dvy": 0,
-            },
-            "West": {
-                "dux": +1,
-                "dvy": 0,
-            },
-        }
-    elif Ty_to < Ty_from:
-        # decrease in y:
-        direction = "down"
-        direction_info = {
-            "u_v": "u",
-            "dir_u": -1,
-            "dir_v": 0,
-            "East": {
-                "dux": 0,
-                "dvy": 0,
-            },
-            "West": {
-                "dux": 0,
-                "dvy": 0,
-            },
-        }
-    return direction, direction_info
-
-
 def find_direction(Tx_from, Ty_from, Tx_to, Ty_to):
     # up/down (x doesn't change)
     if Tx_from == Tx_to:
@@ -635,7 +615,7 @@ def select_next_points(Tdataset, x_1, y_1, lat_2, lon_2):
 
 
 def get_uv_indices_Arakawa_A_B_or_C(
-    Arakawa_grid, side_u, side_v, indices, i, Tx1, Ty1, lat1, lon1, ti
+    Arakawa_grid, stagger, indices, i, Tx1, Ty1, lat1, lon1, ti
 ):
     """
     Helper functions:
@@ -687,8 +667,6 @@ def get_uv_indices_Arakawa_A_B_or_C(
                 dist_x = distance(lat0, lon0, lat1, lon1)
                 dist_y = distance(lat1, lon1, lat2, lon2)
 
-            stagger = f"{side_v}-{side_u}"
-
             if stagger in active_corners[corner]:
                 u_v = "uv"
                 dir_u = active_corners[corner]["dir_u"]
@@ -730,11 +708,11 @@ def get_uv_indices_Arakawa_A_B_or_C(
             if direction in ["up", "down"]:
                 dist_x = 0
                 vy1 = Ty1
-                ux1 = Tx1 + direction_info[side_u]["dux"]
+                ux1 = Tx1 + direction_info[stagger]["dux"]
 
             elif direction in ["left", "right"]:
                 dist_y = 0
-                vy1 = Ty1 + direction_info[side_v]["dvy"]
+                vy1 = Ty1 + direction_info[stagger]["dvy"]
                 ux1 = Tx1
 
             u_v = direction_info["u_v"]
@@ -749,6 +727,68 @@ def get_uv_indices_Arakawa_A_B_or_C(
     else:
         raise ValueError(f"{Arakawa_grid} unknown")
 
+def split_indices(indices, split_coords, names = None):
+    """
+    Cut the indices of one long transects into separate sections 
+    that do not overlap
+    """
+    split_rows = []
+    for lat, lon in split_coords:
+        dist = distance(lat, lon, indices["lat"].values, indices["lon"].values)
+        split_rows.append(int(np.argmin(dist)))
+
+        # TODO deal with this, so that the order doesnt matter
+        if sorted(split_rows) != split_rows:
+            raise ValueError(
+                "Split_coords are not in the same order as the transect"
+            )
+
+    if names is None:
+        names = []
+        for i in range(len(split_rows) + 1):
+            names.append(f"section_{i}")
+    if len(names) != len(split_rows) + 1:
+        raise ValueError("incorrect amount of names provided")
+
+    sections = {}
+    start = 0
+
+    for i, row_nr in enumerate(split_rows + [len(indices) - 1]):
+        name = names[i]
+        section = indices.iloc[start : row_nr + 1].copy()
+        start = row_nr + 1
+
+        last_cell = section.iloc[-1]
+        if last_cell["u_v"] == "uv" and row_nr < len(indices) -1:
+            previous = section.iloc[-2]
+
+            first_row = last_cell.copy()
+            second_row = last_cell.copy()
+
+            keep_u_first = previous["Ty"] != last_cell["Ty"] # arrived vertically
+            if keep_u_first:
+                first_row["u_v"] = "u"
+                second_row["u_v"] = "v"
+            else:
+                first_row["u_v"] = "v"
+                second_row["u_v"] = "u"
+
+            for side, keeps_u in [(first_row, keep_u_first), (second_row, not keep_u_first)]:
+                if keeps_u:
+                    side["dir_v"] = 0
+                    side["dist_x"] = 0
+                else:
+                    side['dir_u'] = 0
+                    side['dist_y'] = 0
+
+            section.iloc[-1] = first_row
+            indices = indices.copy()
+            indices.iloc[row_nr] = second_row
+            start = row_nr # next section starts in the same cell
+
+        sections[name] = section.reset_index(drop = True)
+
+    return sections
 
 def gridselection_plot(
     plotting_ds,
@@ -760,15 +800,16 @@ def gridselection_plot(
     v_sub,
     u_transports,
     v_transports,
+    x_padding,
+    y_padding,
     lev=False,
     select_time=False,
     box_bounds=None,
 ):
 
     fig, ax = plt.subplots(dpi=300)
-
-    x_pad = (min(indices.Tx - 4), max(indices.Tx + 4))
-    y_pad = (min(indices.Ty - 4), max(indices.Ty + 4))
+    x_pad = (min(indices.Tx - x_padding), max(indices.Tx + x_padding))
+    y_pad = (min(indices.Ty - y_padding), max(indices.Ty + y_padding))
 
     def select_data(ds):
         if lev:
@@ -845,7 +886,8 @@ def gridselection_plot(
                     u_lat,
                     transport_cell * section.dir_u,
                     0,
-                    scale_units="xy",
+                    
+                    units="xy",
                     scale=scale,
                     color="xkcd:bright blue",
                     zorder=7,
@@ -854,14 +896,11 @@ def gridselection_plot(
             if "v" in section.u_v:
                 v_lon = v_sub.lon.sel(x=section.vx, y=section.vy)
                 v_lat = v_sub.lat.sel(x=section.vx, y=section.vy)
-                # ax.scatter(v_lon, v_lat, c="xkcd:orange yellow", s=100, marker="_", zorder=6)
-                u_lon_east = u_sub.lon.sel(x=section.Tx, y=section.Ty)
-                u_lat_east = u_sub.lat.sel(x=section.Tx, y=section.Ty)
-                u_lon_west = u_sub.lon.sel(x=section.Tx - 1, y=section.Ty)
-                u_lat_west = u_sub.lat.sel(x=section.Tx - 1, y=section.Ty)
+                u_east = u_sub.sel(x=section.Tx, y=section.Ty)
+                u_west = u_sub.lon.sel(x=section.Tx - 1, y=section.Ty)
 
-                dlon = (u_lon_east - u_lon_west) / 2
-                dlat = (u_lat_east - u_lat_west) / 2
+                dlon = (u_east.lon - u_west.lon) / 2
+                dlat = (u_east.lat - u_west.lat) / 2
                 ax.plot(
                     [v_lon - dlon, v_lon + dlon],
                     [v_lat - dlat, v_lat + dlat],
@@ -896,6 +935,11 @@ def gridselection_plot(
     )
 
     plt.show()
+    fig.savefig(
+    f"/Users/cuunkoek/Desktop/plots/indices_{model}_{strait}.png",
+    bbox_inches="tight",
+)
+
 
 
 # %%
