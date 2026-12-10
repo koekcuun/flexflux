@@ -1,0 +1,16 @@
+{
+    "title": "Calculate water or tracer transports across transects: flexflux", 
+    "license": "GPL-3.0-only", 
+    "creators": [
+        {
+            "affiliation": "University of Groningen, Groningen, the Netherlands", 
+            "name": "Koek, A. C. (Cuun)",
+            "orcid": "0009-0003-7287-2000"
+        },
+        {
+            "affiliation": "NIOZ Royal Netherlands Institute for Sea Research, Texel, the Netherlands", 
+            "name": "Humphreys, Matthew P.",
+            "orcid": "0000-0002-9371-7128"
+        }
+    ]
+}
