@@ -34,7 +34,7 @@ def calc_transport(
     show_plot=False,
     file_depth=None,  # if show plot, provide depth file
     save_dir=None,
-    rho=1027,
+    rho=1026,
     indices = None,
     x_padding = 4,
     y_padding = 4,
