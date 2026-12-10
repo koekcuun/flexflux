@@ -1,6 +1,7 @@
 test-data/
 test-output/
 *.code-workspace
+.DS_Store
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
