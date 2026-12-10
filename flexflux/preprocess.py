@@ -1,7 +1,6 @@
 # %%
-
-import xarray as xr
 import numpy as np
+import xarray as xr
 import xmip.preprocessing
 
 # %% Constants
@@ -10,7 +9,16 @@ rename_dict = {
     # dim labels (order represents the priority when checking for the dim labels)
     "x": ["i", "ni", "xh", "nlon", "ncl3"],
     "y": ["j", "nj", "yh", "nlat", "ncl2"],
-    "lev": ["deptht", "olevel", "zlev", "olev", "depth", "depthu", "depthv", "ncl1"],
+    "lev": [
+        "deptht",
+        "olevel",
+        "zlev",
+        "olev",
+        "depth",
+        "depthu",
+        "depthv",
+        "ncl1",
+    ],
     "bnds": ["bnds", "axis_nbounds", "d2"],
     "vertex": ["vertex", "nvertex", "vertices"],
     "time": ["time_counter"],
@@ -217,13 +225,17 @@ def corr_xy_points(ds):
 
 
 def drop_cyclic_points(ds):
-    unique_values, unique_indices = np.unique(ds.lon, axis=1, return_index=True)
+    unique_values, unique_indices = np.unique(
+        ds.lon, axis=1, return_index=True
+    )
     ds = ds.sel(x=np.sort(unique_indices))
     return ds
 
 
 def drop_northsouth_duplicate_points(ds):
-    unique_values, unique_indices = np.unique(ds.lat, axis=0, return_index=True)
+    unique_values, unique_indices = np.unique(
+        ds.lat, axis=0, return_index=True
+    )
     ds = ds.sel(y=np.sort(unique_indices))
     return ds
 
@@ -263,13 +275,15 @@ def check_uv_convention(file_u_light, file_v_light, file_t_light, model):
     v_t_lon_diff = float(v_lon2d[j, i] - t_lon2d[j, i])
 
     print(f"{model} at index (j={j}, i={i}):")
-    print(f"  T   : lat={float(t_lat2d[j,i]):.4f}, lon={float(t_lon2d[j,i]):.4f}")
     print(
-        f"  umo : lat={float(u_lat2d[j,i]):.4f}, lon={float(u_lon2d[j,i]):.4f}"
+        f"  T   : lat={float(t_lat2d[j, i]):.4f}, lon={float(t_lon2d[j, i]):.4f}"
+    )
+    print(
+        f"  umo : lat={float(u_lat2d[j, i]):.4f}, lon={float(u_lon2d[j, i]):.4f}"
         + f" (offset: dlat={u_t_lat_diff:+.4f}, dlon={u_t_lon_diff:+.4f})"
     )
     print(
-        f"  vmo : lat={float(v_lat2d[j,i]):.4f}, lon={float(v_lon2d[j,i]):.4f}"
+        f"  vmo : lat={float(v_lat2d[j, i]):.4f}, lon={float(v_lon2d[j, i]):.4f}"
         + f" offset: dlat={v_t_lat_diff:+.4f}, dlon={v_t_lon_diff:+.4f}"
     )
 
@@ -335,7 +349,9 @@ def check_uv_convention(file_u_light, file_v_light, file_t_light, model):
 
         stagger = f"{side_v}-{side_u}"
 
-        print(f" {stagger}-stagger, umo at {side_u} T-face. vmo at {side_v} T-face.")
+        print(
+            f" {stagger}-stagger, umo at {side_u} T-face. vmo at {side_v} T-face."
+        )
 
     return grid, side_u, side_v, stagger
 

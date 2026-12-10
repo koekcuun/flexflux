@@ -1,10 +1,10 @@
 # %%
+import warnings
 
+import matplotlib as mpl
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import warnings
-import matplotlib.pyplot as plt
-import matplotlib as mpl
 
 # %% # dicts with settings
 # The corners are only 'active' in half of the stagger orientations
@@ -221,7 +221,6 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, stagger):
         if i == 0 or i == len(indices) - 1:
             # first point
             if i == 0:
-
                 Tx_from = Tx1
                 Ty_from = Ty1
                 Tx_to = indices.Tx.loc[i + 1]
@@ -234,7 +233,6 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, stagger):
 
             # final point
             elif i == len(indices) - 1:
-
                 Tx_from = indices.Tx.loc[i - 1]
                 Ty_from = indices.Ty.loc[i - 1]
                 Tx_to = Tx1
@@ -252,7 +250,9 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, stagger):
             dist_y = distance(lat_from, lon_from, lat_to, lon_to) / 2
 
             # find the x or y direction from the indices pairs
-            direction, direction_info = find_direction(Tx_from, Ty_from, Tx_to, Ty_to)
+            direction, direction_info = find_direction(
+                Tx_from, Ty_from, Tx_to, Ty_to
+            )
 
             # dux and dvy are the shifts from Tx, so ux = Tx + dux, vy = Tx + dvy
             if direction in ["up", "down"]:
@@ -310,6 +310,7 @@ def get_uv_indices(ti, strait, coords, Arakawa_grid, stagger):
 
     return indices
 
+
 def get_tx_ty_indices(ti, strait, coords, res=0.1):
     """
     Obtain the T indices of the cells located on any lat-lon stransect
@@ -344,10 +345,14 @@ def get_tx_ty_indices(ti, strait, coords, res=0.1):
             # vertical neighbouring cell, dependent on which is closest to the transect
             if abs(x_1 - x_0) == 1 and abs(y_1 - y_0) == 1:
                 hor_neighbor = ti.sel(x=x_1 - (x_1 - x_0), y=y_1)
-                vert_neighbor = ti.sel(x=x_1, y=y_1 - ((y_1 - y_0)))
+                vert_neighbor = ti.sel(x=x_1, y=y_1 - (y_1 - y_0))
 
-                d_hor = distance(lat[i], lon[i], hor_neighbor.lat, hor_neighbor.lon)
-                d_vert = distance(lat[i], lon[i], vert_neighbor.lat, vert_neighbor.lon)
+                d_hor = distance(
+                    lat[i], lon[i], hor_neighbor.lat, hor_neighbor.lon
+                )
+                d_vert = distance(
+                    lat[i], lon[i], vert_neighbor.lat, vert_neighbor.lon
+                )
 
                 if d_hor < d_vert:
                     x_add = int(hor_neighbor.x.item())
@@ -382,13 +387,19 @@ def get_tx_ty_indices(ti, strait, coords, res=0.1):
     # remove consecutive duplicates:
     indices = (
         indices[["Tx", "Ty"]]
-        .loc[(indices[["Tx", "Ty"]].shift() != indices[["Tx", "Ty"]]).any(axis=1)]
+        .loc[
+            (indices[["Tx", "Ty"]].shift() != indices[["Tx", "Ty"]]).any(
+                axis=1
+            )
+        ]
         .reset_index(drop=True)
     )
 
     # deal with a closed loop in the transect
     # find non-consecutive duplicates
-    duplicates = indices[["Tx", "Ty"]][indices[["Tx", "Ty"]].duplicated(keep=False)]
+    duplicates = indices[["Tx", "Ty"]][
+        indices[["Tx", "Ty"]].duplicated(keep=False)
+    ]
     if len(duplicates) > 0:
         for txty, group in duplicates.groupby(["Tx", "Ty"]):
             indices_to_drop = []
@@ -397,13 +408,17 @@ def get_tx_ty_indices(ti, strait, coords, res=0.1):
 
             # loop is shorter than half the transect
             if duplicate_index - original_index <= len(indices) / 2:
-                indices_to_drop = list(range(original_index + 1, duplicate_index))
+                indices_to_drop = list(
+                    range(original_index + 1, duplicate_index)
+                )
 
             elif duplicate_index - original_index > len(indices) / 2:
                 if (original_index == 0) & (duplicate_index == len(indices)):
                     print("keep first and last index")
                 else:
-                    indices_to_drop = list(range(duplicate_index + 1, len(indices)))
+                    indices_to_drop = list(
+                        range(duplicate_index + 1, len(indices))
+                    )
                     indices_to_drop.extend(list(range(original_index)))
 
             indices = indices.drop(indices_to_drop)
@@ -412,7 +427,11 @@ def get_tx_ty_indices(ti, strait, coords, res=0.1):
     # included twice
     indices = (
         indices[["Tx", "Ty"]]
-        .loc[(indices[["Tx", "Ty"]].shift() != indices[["Tx", "Ty"]]).any(axis=1)]
+        .loc[
+            (indices[["Tx", "Ty"]].shift() != indices[["Tx", "Ty"]]).any(
+                axis=1
+            )
+        ]
         .reset_index(drop=True)
     )
 
@@ -434,7 +453,6 @@ def def_latlons(strait, coords, res=0.1):
     lat_list = []
     lon_list = []
     for coords_section in coords:
-
         lon_diff = np.abs(coords_section[1] - coords_section[3])
         lat_diff = np.abs(coords_section[0] - coords_section[2])
         if lon_diff >= lat_diff:
@@ -481,7 +499,10 @@ def distance(lat1, lon1, lat2, lon2):
     lat2r = np.radians(lat2)
     lon2r = np.radians(lon2)
     d_lat, d_lon = lat2r - lat1r, lon2r - lon1r
-    a = np.sin(d_lat / 2) ** 2 + np.cos(lat1r) * np.cos(lat2r) * np.sin(d_lon / 2) ** 2
+    a = (
+        np.sin(d_lat / 2) ** 2
+        + np.cos(lat1r) * np.cos(lat2r) * np.sin(d_lon / 2) ** 2
+    )
     c = 2 * np.arctan2(np.sqrt(a), np.sqrt(1 - a))
     dist = R * c
     return dist
@@ -649,7 +670,6 @@ def get_uv_indices_Arakawa_A_B_or_C(
         return (ux1, uy1, vx1, vy1, u_v, dir_u, dir_v, dist_x, dist_y)
 
     elif Arakawa_grid in ["Arakawa-B", "Arakawa-C"]:
-
         # TODO the function still needs an Arakawa-B branch, and the A branch needs to be checked
         if Arakawa_grid != "Arakawa-C":
             raise ValueError(
@@ -659,11 +679,12 @@ def get_uv_indices_Arakawa_A_B_or_C(
         corner = get_corner(Tx0, Ty0, Tx1, Ty1, Tx2, Ty2)
 
         if corner is not None:
-
             if (Tx0 == Tx1) & (Ty1 == Ty2):  # up/down then left/right
                 dist_x = distance(lat1, lon1, lat2, lon2)
                 dist_y = distance(lat0, lon0, lat1, lon1)
-            elif (Ty0 == Ty1) & (Tx1 == Tx2):  # left/right then up/down (corner)
+            elif (Ty0 == Ty1) & (
+                Tx1 == Tx2
+            ):  # left/right then up/down (corner)
                 dist_x = distance(lat0, lon0, lat1, lon1)
                 dist_y = distance(lat1, lon1, lat2, lon2)
 
@@ -703,7 +724,9 @@ def get_uv_indices_Arakawa_A_B_or_C(
             dist_x = distance(lat_from, lon_from, lat_to, lon_to) / 2
             dist_y = distance(lat_from, lon_from, lat_to, lon_to) / 2
 
-            direction, direction_info = find_direction(Tx_from, Ty_from, Tx_to, Ty_to)
+            direction, direction_info = find_direction(
+                Tx_from, Ty_from, Tx_to, Ty_to
+            )
 
             if direction in ["up", "down"]:
                 dist_x = 0
@@ -727,9 +750,10 @@ def get_uv_indices_Arakawa_A_B_or_C(
     else:
         raise ValueError(f"{Arakawa_grid} unknown")
 
-def split_indices(indices, split_coords, names = None):
+
+def split_indices(indices, split_coords, names=None):
     """
-    Cut the indices of one long transects into separate sections 
+    Cut the indices of one long transects into separate sections
     that do not overlap
     """
     split_rows = []
@@ -759,13 +783,15 @@ def split_indices(indices, split_coords, names = None):
         start = row_nr + 1
 
         last_cell = section.iloc[-1]
-        if last_cell["u_v"] == "uv" and row_nr < len(indices) -1:
+        if last_cell["u_v"] == "uv" and row_nr < len(indices) - 1:
             previous = section.iloc[-2]
 
             first_row = last_cell.copy()
             second_row = last_cell.copy()
 
-            keep_u_first = previous["Ty"] != last_cell["Ty"] # arrived vertically
+            keep_u_first = (
+                previous["Ty"] != last_cell["Ty"]
+            )  # arrived vertically
             if keep_u_first:
                 first_row["u_v"] = "u"
                 second_row["u_v"] = "v"
@@ -773,22 +799,26 @@ def split_indices(indices, split_coords, names = None):
                 first_row["u_v"] = "v"
                 second_row["u_v"] = "u"
 
-            for side, keeps_u in [(first_row, keep_u_first), (second_row, not keep_u_first)]:
+            for side, keeps_u in [
+                (first_row, keep_u_first),
+                (second_row, not keep_u_first),
+            ]:
                 if keeps_u:
                     side["dir_v"] = 0
                     side["dist_x"] = 0
                 else:
-                    side['dir_u'] = 0
-                    side['dist_y'] = 0
+                    side["dir_u"] = 0
+                    side["dist_y"] = 0
 
             section.iloc[-1] = first_row
             indices = indices.copy()
             indices.iloc[row_nr] = second_row
-            start = row_nr # next section starts in the same cell
+            start = row_nr  # next section starts in the same cell
 
-        sections[name] = section.reset_index(drop = True)
+        sections[name] = section.reset_index(drop=True)
 
     return sections
+
 
 def gridselection_plot(
     plotting_ds,
@@ -828,7 +858,9 @@ def gridselection_plot(
 
     ds_sub = select_data(plotting_ds).sel(x=slice(*x_pad), y=slice(*y_pad))
 
-    cmap = mpl.colors.ListedColormap(mpl.colormaps["Greys"](np.linspace(0, 0.8, 256)))
+    cmap = mpl.colors.ListedColormap(
+        mpl.colormaps["Greys"](np.linspace(0, 0.8, 256))
+    )
     cmap.set_bad("black")
 
     # including gridcell boundaries
@@ -854,7 +886,9 @@ def gridselection_plot(
 
     for i, section in indices.iterrows():
         t_point = ds_sub.sel(x=section.Tx, y=section.Ty)
-        ax.scatter(t_point.lon, t_point.lat, c="xkcd:fire engine red", s=5, zorder=8)
+        ax.scatter(
+            t_point.lon, t_point.lat, c="xkcd:fire engine red", s=5, zorder=8
+        )
 
         if section.u_v:
             if "u" in section.u_v:
@@ -879,14 +913,15 @@ def gridselection_plot(
                     zorder=6,
                 )
 
-                transport_cell = select_data(u_transports).sel(transect_segment=i)
+                transport_cell = select_data(u_transports).sel(
+                    transect_segment=i
+                )
 
                 ax.quiver(
                     u_lon,
                     u_lat,
                     transport_cell * section.dir_u,
                     0,
-                    
                     units="xy",
                     scale=scale,
                     color="xkcd:bright blue",
@@ -908,7 +943,9 @@ def gridselection_plot(
                     linewidth=2,
                     zorder=6,
                 )
-                transport_cell = select_data(v_transports).sel(transect_segment=i)
+                transport_cell = select_data(v_transports).sel(
+                    transect_segment=i
+                )
 
                 ax.quiver(
                     v_lon,
@@ -936,10 +973,9 @@ def gridselection_plot(
 
     plt.show()
     fig.savefig(
-    f"/Users/cuunkoek/Desktop/plots/indices_{model}_{strait}.png",
-    bbox_inches="tight",
-)
-
+        f"/Users/cuunkoek/Desktop/plots/indices_{model}_{strait}.png",
+        bbox_inches="tight",
+    )
 
 
 # %%

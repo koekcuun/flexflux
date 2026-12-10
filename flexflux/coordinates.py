@@ -15,7 +15,13 @@ def calc_dz(z, t):
     thkcello = thkcello.where(lev_bnds.isel(bnds=1) <= deptho)
 
     output_ds = xr.Dataset(
-        {"thkcello": thkcello, "lev": lev, "x": t["x"], "y": t["y"], "deptho": deptho}
+        {
+            "thkcello": thkcello,
+            "lev": lev,
+            "x": t["x"],
+            "y": t["y"],
+            "deptho": deptho,
+        }
     )
 
     return output_ds

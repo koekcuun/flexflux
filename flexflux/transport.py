@@ -1,9 +1,9 @@
 # %%
-import xarray as xr
-import time
-from tqdm import tqdm
-
 import sys
+import time
+
+import xarray as xr
+from tqdm import tqdm
 
 sys.path.append("/Users/cuunkoek/Github/flexflux/")
 
@@ -35,9 +35,9 @@ def calc_transport(
     file_depth=None,  # if show plot, provide depth file
     save_dir=None,
     rho=1026,
-    indices = None,
-    x_padding = 4,
-    y_padding = 4,
+    indices=None,
+    x_padding=4,
+    y_padding=4,
 ):
 
     start1 = time.perf_counter()
@@ -53,7 +53,9 @@ def calc_transport(
     )
 
     if Arakawa_grid != "Arakawa-C":
-        print(f"Only Arakawa-C grids are supported for now, got {Arakawa_grid}")
+        print(
+            f"Only Arakawa-C grids are supported for now, got {Arakawa_grid}"
+        )
         return
 
     # full preprocessing, including coordinate changes
@@ -74,8 +76,8 @@ def calc_transport(
             Arakawa_grid,
             stagger,
         )
-    else: 
-        indices = indices.reset_index(drop= True)
+    else:
+        indices = indices.reset_index(drop=True)
         missing = []
         for column in ["Tx", "Ty", "ux", "vx", "vy", "u_v", "dir_u", "dir_v"]:
             if column not in indices.columns:
@@ -84,12 +86,22 @@ def calc_transport(
             raise ValueError(f"indices is missing columns {missing}")
 
     # Create subsets of the datasets with x and y padding
-    x_range = (indices["Tx"].min() - x_padding, indices["Tx"].max() + x_padding)
-    y_range = (indices["Ty"].min() - y_padding, indices["Ty"].max() + y_padding)
+    x_range = (
+        indices["Tx"].min() - x_padding,
+        indices["Tx"].max() + x_padding,
+    )
+    y_range = (
+        indices["Ty"].min() - y_padding,
+        indices["Ty"].max() + y_padding,
+    )
     time_range = flexflux.preprocess.reformat_years(years)
 
-    v_sub = v.sel(x=slice(*x_range), y=slice(*y_range), time=slice(*time_range))
-    u_sub = u.sel(x=slice(*x_range), y=slice(*y_range), time=slice(*time_range))
+    v_sub = v.sel(
+        x=slice(*x_range), y=slice(*y_range), time=slice(*time_range)
+    )
+    u_sub = u.sel(
+        x=slice(*x_range), y=slice(*y_range), time=slice(*time_range)
+    )
 
     # Check if transport units are as expected
     allowed_uv_units = {
@@ -133,7 +145,9 @@ def calc_transport(
         tracer_transports = []
 
         # create subset of the tracer dataset
-        t_sub = t.sel(x=slice(*x_range), y=slice(*y_range), time=slice(*time_range))
+        t_sub = t.sel(
+            x=slice(*x_range), y=slice(*y_range), time=slice(*time_range)
+        )
 
         # check if tracer units are as expected
         allowed_tracer_units = {
@@ -144,7 +158,9 @@ def calc_transport(
         }
 
         if t_sub[tracer_var].units not in allowed_tracer_units:
-            raise ValueError(f"Unexpected tracer units: {t_sub[tracer_var].units}")
+            raise ValueError(
+                f"Unexpected tracer units: {t_sub[tracer_var].units}"
+            )
 
         # convert tracer if needed
         t_sub[tracer_var] = (
@@ -159,7 +175,8 @@ def calc_transport(
             ).mean().shift(x=-1)
         elif side_u == "West":
             u_sub_tracer = (
-                u_sub.umo * t_sub[tracer_var].rolling(x=2, min_periods=1).mean()
+                u_sub.umo
+                * t_sub[tracer_var].rolling(x=2, min_periods=1).mean()
             )
         if side_v == "North":
             v_sub_tracer = v_sub.vmo * t_sub[tracer_var].rolling(
@@ -167,7 +184,8 @@ def calc_transport(
             ).mean().shift(y=-1)
         elif side_v == "South":
             v_sub_tracer = (
-                v_sub.vmo * t_sub[tracer_var].rolling(y=2, min_periods=1).mean()
+                v_sub.vmo
+                * t_sub[tracer_var].rolling(y=2, min_periods=1).mean()
             )
 
         u_sub_tracer = u_sub_tracer.assign_coords(lon=u_sub.lon, lat=u_sub.lat)
@@ -182,7 +200,6 @@ def calc_transport(
     # loop trough the indices and select the u_velocity and v_velocity
     start3 = time.perf_counter()
     for i, row in tqdm(indices.iterrows(), total=len(indices)):
-
         # select u_water_transport from ux and uy and v_water_transport from vx and vy
         if row.dir_u == 1:
             u_water_trans = u_sub.umo.sel(x=row.ux, y=row.uy)
@@ -219,17 +236,23 @@ def calc_transport(
             elif row.dir_u == -1:
                 tracer_transports.append(-u_sub_tracer.sel(x=row.ux, y=row.uy))
             elif row.dir_u == 0:
-                tracer_transports.append(u_sub_tracer.sel(x=row.ux, y=row.uy) * 0)
+                tracer_transports.append(
+                    u_sub_tracer.sel(x=row.ux, y=row.uy) * 0
+                )
 
             if row.dir_v == 1:
                 tracer_transports.append(v_sub_tracer.sel(x=row.vx, y=row.vy))
             elif row.dir_v == -1:
                 tracer_transports.append(-v_sub_tracer.sel(x=row.vx, y=row.vy))
             elif row.dir_v == 0:
-                tracer_transports.append(v_sub_tracer.sel(x=row.vx, y=row.vy) * 0)
+                tracer_transports.append(
+                    v_sub_tracer.sel(x=row.vx, y=row.vy) * 0
+                )
 
             # select the tracer concentration from Tx and Ty
-            tracer_concentrations.append(t_sub[tracer_var].sel(x=row.Tx, y=row.Ty))
+            tracer_concentrations.append(
+                t_sub[tracer_var].sel(x=row.Tx, y=row.Ty)
+            )
 
     print(
         f"Time taken for selecting u and v: {(time.perf_counter() - start3):.6f} seconds"
@@ -262,7 +285,9 @@ def calc_transport(
     if transport == "tracer":
         concentrations = xr.concat(
             tracer_concentrations, dim="transect_segment"
-        ).assign_coords({"transect_segment": range(len(tracer_concentrations))})
+        ).assign_coords(
+            {"transect_segment": range(len(tracer_concentrations))}
+        )
         tracer_transport = (
             xr.concat(tracer_transports, dim="transect_segment")
             .assign_coords({"transect_segment": range(len(tracer_transports))})
@@ -307,8 +332,8 @@ def calc_transport(
             v_sub=v_sub,
             u_transports=u_water_transports,
             v_transports=v_water_transports,
-            x_padding= x_padding,
-            y_padding = y_padding,
+            x_padding=x_padding,
+            y_padding=y_padding,
         )
 
     # separately save water transport and indices in a netcdf and textfile
