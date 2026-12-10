@@ -437,7 +437,7 @@ def get_tx_ty_indices(ti, strait, coords, res=0.1):
 
     # make sure the transect is actually a transect, not a single cell
     if indices.shape[0] <= 1:
-        ValueError(
+        raise ValueError(
             "Transect contains only a single grid cell, so flow direction is undefined"
             + " - try making it longer."
         )

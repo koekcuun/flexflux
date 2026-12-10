@@ -1,0 +1,44 @@
+[project]
+name = "flexflux"
+version = "0.1.0"
+description = "Calculate water or tracer transports across transects"
+readme = "README.md"
+authors = [
+    { name = "Cuun Koek", email = "46785036+koekcuun@users.noreply.github.com" },
+    { name = "Matthew Humphreys", email = "mvdh7@users.noreply.github.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "tqdm>=4.70.1",
+    "xarray>=2026.12.0",
+    "xmip>=0.7.2",
+]
+classifiers =[
+    "Development Status :: 4 - Beta",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
+    "Operating System :: OS Independent",
+    "Natural Language :: English",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Scientific/Engineering :: Oceanography",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.4.0",
+]
+
+[build-system]
+requires = [
+    "setuptools",
+]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["flexflux*"]

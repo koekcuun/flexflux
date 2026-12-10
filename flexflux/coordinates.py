@@ -1,8 +1,6 @@
-import numpy as np
 import xarray as xr
 
 
-# %%
 def calc_dz(z, t):
 
     deptho = z["deptho"]

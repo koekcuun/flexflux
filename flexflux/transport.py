@@ -1,15 +1,10 @@
 # %%
-import sys
 import time
 
 import xarray as xr
 from tqdm import tqdm
 
-sys.path.append("/Users/cuunkoek/Github/flexflux/")
-
-import flexflux
-import flexflux.get_indices
-import flexflux.preprocess as preprocess
+from . import get_indices, preprocess
 
 # %% define the function
 
@@ -69,7 +64,7 @@ def calc_transport(
     if indices is None:
         if coords is None:
             raise ValueError("Provide either coords or indices")
-        indices = flexflux.get_indices.get_uv_indices(
+        indices = get_indices.get_uv_indices(
             ti,
             strait,
             coords,
@@ -94,7 +89,7 @@ def calc_transport(
         indices["Ty"].min() - y_padding,
         indices["Ty"].max() + y_padding,
     )
-    time_range = flexflux.preprocess.reformat_years(years)
+    time_range = preprocess.reformat_years(years)
 
     v_sub = v.sel(
         x=slice(*x_range), y=slice(*y_range), time=slice(*time_range)
@@ -322,7 +317,7 @@ def calc_transport(
             d_sub = d_sub.isel(time=0)
 
         # plot the grid with the depth file in the background
-        flexflux.get_indices.gridselection_plot(
+        get_indices.gridselection_plot(
             plotting_ds=d_sub,
             plotting_var="deptho",
             indices=indices,
